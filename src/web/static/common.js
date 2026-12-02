@@ -675,6 +675,7 @@ function navTo(page) {
         panel.classList.add('active');
         if (page === 'shelf' && _shelfDirty) { _shelfDirty = false; loadBooks(); }
         if (page === 'settings') {
+            if (typeof _loadTtsCardValues === 'function') _loadTtsCardValues();
             renderThemeGrid();
             renderLayoutSelector();
             if (typeof loadFontList === 'function') loadFontList();
@@ -2559,6 +2560,7 @@ async function _upRefresh() {
 function _upApplyBadge(st) {
     const b = _upBadgeEl();
     if (!b) return;
+    if (st.skipped) { b.classList.add('hidden'); return; }
     // 只有「真的有事发生」的相位才亮徽标；check_failed 不在表内——后台每 24h 的静默检查
     // 失败（比如清单还没发布）不该在状态栏留一个红色标记吓用户。
     const pct = Math.round((Number(st.progress) || 0) * 100);
@@ -2593,6 +2595,7 @@ function _upRender(st) {
     if (!st) return;
     _upTaskActive = _UP_ACTIVE_PHASES.indexOf(st.phase) >= 0;
     _upApplyBadge(st);
+    _upMaybePrompt(st);
     if (!_upPanelOpen) { _upStopPollIfNeeded(); return; }
 
     const el = function(id) { return document.getElementById(id); };
@@ -2688,6 +2691,7 @@ async function updateAction(act) {
 window.onUpdateNotify = function(payload) {
     if (!payload) return;
     _upApplyBadge(payload);
+    _upMaybePrompt(payload);
     if (_upPanelOpen) _upRender(payload);
 };
 
@@ -3111,7 +3115,7 @@ const _PARTIAL_SETTINGS = '<div class="inline-settings"><div class="is-card"><di
 
 const _PARTIAL_LOG = '<div class="log-bar"><span class="log-title">§log 应用日志</span><span id="logCount" class="log-count"></span><span id="logSelectionCount" class="log-count" style="color:var(--accent);display:none;"></span><div class="log-spacer"></div><input id="logSearch" class="log-input" type="text" placeholder="搜索日志..." oninput="filterLogs()"><select id="logLevelFilter" class="log-input" onchange="filterLogs()"><option value="ALL">全部级别</option><option value="DEBUG">DEBUG</option><option value="INFO">INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select><button class="btn btn-ghost log-btn" onclick="loadLogs()">§refresh 刷新</button><button class="btn btn-ghost log-btn" onclick="selectAllLogs()">§check 全选</button><button class="btn btn-ghost log-btn" onclick="copySelectedLogs()">§copy 复制选中</button><button class="btn btn-ghost log-btn" style="color:var(--danger);" onclick="clearLogs()">§trash 清空</button><label class="log-auto"><input type="checkbox" id="logAutoRefresh" checked onchange="toggleLogAutoRefresh()">自动刷新</label></div><div class="log-hint">§lightbulb<span>提示：点击选中单行，Ctrl+点击多选，Shift+点击范围选择，选中后可右键复制</span></div><div id="logContainer" style="flex:1;overflow-y:auto;background:rgba(0,0,0,0.3);border-radius:8px;padding:10px;font-family:\'Cascadia Code\',\'Fira Code\',\'Consolas\',monospace;font-size:12px;line-height:1.8;"></div>';
 
-const _PARTIAL_GUIDE = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;"><div class="is-card"><div class="is-card-title">§book 阅读操作</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 左侧点击 / ← / PageUp：上一页</div><div>▪ 右侧点击 / → / PageDown / 空格：下一页</div><div>▪ ↑ / ↓ 方向键：逐行滚动</div><div>▪ 章节首尾自动切换上下章</div><div>▪ Ctrl + ↓：加速向下阅读（+0.25）</div><div>▪ Ctrl + ↑：减速 / 反向向上（-0.25）</div><div>▪ Ctrl + 滚轮：同上调节速度</div><div>▪ Ctrl + F：全文搜索当前书籍</div><div>▪ Ctrl + Alt + 滚轮：调节阅读字体大小</div><div>▪ Esc：停止自动 / 关闭面板</div></div></div><div class="is-card"><div class="is-card-title">§bookmark 书签与目录</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 点击底部章节名打开目录，支持搜索和章节预览</div><div>▪ 顶部工具栏 🔖 按钮打开书签面板</div><div>▪ 书签支持添加、编辑描述、点击跳转、单条删除</div><div>▪ 书签支持按添加时间/章节顺序排序</div><div>▪ 书签支持勾选全选后批量删除</div><div>▪ 右键菜单：复制、目录、书签、检索、打开书架、自动阅读</div></div></div><div class="is-card"><div class="is-card-title">§palette 主题与设置</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 🌙/☀ 图标切换深浅主题</div><div>▪ 20种内置配色 + 自定义保存</div><div>▪ 5种主页布局可切换</div><div>▪ 自定义字体、字号、行距</div><div>▪ 设置页 ＋ 按钮添加自定义字体</div><div>▪ 支持导入/导出/随机配色</div><div>▪ 可设置主页/阅读背景图片</div></div></div><div class="is-card"><div class="is-card-title">§folder 支持格式</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ <b>TXT</b> — 纯文本（自动识别编码）</div><div>▪ <b>Markdown</b> — .md 文件（支持图片）</div><div>▪ <b>EPUB</b> — 电子书（支持内链封面）</div><div>▪ <b>MOBI</b> — Kindle 格式（自动解析）</div></div></div><div class="is-card"><div class="is-card-title">§lightbulb 小技巧</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 拖放文件到窗口快速导入书籍</div><div>▪ 标题栏拖拽移动窗口</div><div>▪ 右下角拖拽调整窗口大小</div><div>▪ 阅读进度自动保存恢复</div><div>▪ 代码块语法高亮与一键复制</div><div>▪ 右键菜单：重命名、查看详情</div></div></div><div class="is-card"><div class="is-card-title">§user 作者</div><div id="guideAuthorCard" style="font-size:13px;color:var(--fg);line-height:2.2;"></div></div></div>';
+const _PARTIAL_GUIDE = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;"><div class="is-card"><div class="is-card-title">§book 阅读操作</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 左侧点击 / ← / PageUp：上一页</div><div>▪ 右侧点击 / → / PageDown / 空格：下一页</div><div>▪ ↑ / ↓ 方向键：逐行滚动</div><div>▪ 章节首尾自动切换上下章</div><div>▪ Ctrl + ↓：加速向下阅读（+0.25）</div><div>▪ Ctrl + ↑：减速 / 反向向上（-0.25）</div><div>▪ Ctrl + 滚轮：同上调节速度</div><div>▪ Ctrl + F：全文搜索当前书籍</div><div>▪ 选中文字：划线 / 批注 / 复制</div><div>▪ 🔊：朗读本章（需配置 MiMo Key）</div><div>▪ Ctrl + Alt + 滚轮：调节阅读字体大小</div><div>▪ Esc：停止自动 / 关闭面板</div></div></div><div class="is-card"><div class="is-card-title">§bookmark 书签与目录</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 点击底部章节名打开目录，支持搜索和章节预览</div><div>▪ 顶部工具栏 🔖 按钮打开书签面板</div><div>▪ 书签支持添加、编辑描述、点击跳转、单条删除</div><div>▪ 书签支持按添加时间/章节顺序排序</div><div>▪ 书签支持勾选全选后批量删除</div><div>▪ 右键菜单：复制、目录、书签、检索、打开书架、自动阅读</div><div>▪ ✍ 划线批注：汇总、跳转、导出 Markdown</div></div></div><div class="is-card"><div class="is-card-title">§palette 主题与设置</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 🌙/☀ 图标切换深浅主题</div><div>▪ 20种内置配色 + 自定义保存</div><div>▪ 5种主页布局可切换</div><div>▪ 自定义字体、字号、行距</div><div>▪ 设置页 ＋ 按钮添加自定义字体</div><div>▪ 支持导入/导出/随机配色</div><div>▪ 可设置主页/阅读背景图片</div><div>▪ 设置页可配朗读 Key 与每日目标</div></div></div><div class="is-card"><div class="is-card-title">§folder 支持格式</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ <b>TXT</b> — 纯文本（自动识别编码）</div><div>▪ <b>Markdown</b> — .md 文件（支持图片）</div><div>▪ <b>EPUB</b> — 电子书（支持内链封面）</div><div>▪ <b>MOBI</b> — Kindle 格式（自动解析）</div></div></div><div class="is-card"><div class="is-card-title">§lightbulb 小技巧</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 拖放文件到窗口快速导入书籍</div><div>▪ 标题栏拖拽移动窗口</div><div>▪ 右下角拖拽调整窗口大小</div><div>▪ 阅读进度自动保存恢复</div><div>▪ 代码块语法高亮与一键复制</div><div>▪ 右键菜单：重命名、查看详情</div><div>▪ 书架「全库」可跨书搜同一句话</div></div></div><div class="is-card"><div class="is-card-title">§user 作者</div><div id="guideAuthorCard" style="font-size:13px;color:var(--fg);line-height:2.2;"></div></div></div>';
 
 const _PARTIAL_NOTES = '<div style="padding:16px 20px;height:100%;display:flex;flex-direction:column;box-sizing:border-box;"><div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-shrink:0;flex-wrap:wrap;"><span style="font-size:16px;font-weight:700;color:var(--fg);letter-spacing:0.5px;">§note 便签</span><span id="noteCount" style="font-size:10px;color:var(--fg3);background:var(--card);padding:2px 8px;border-radius:10px;"></span><div style="flex:1;"></div><input id="noteSearchInput" type="text" placeholder="搜索便签..." onkeydown="searchNotesKeydown(event)" style="width:160px;padding:4px 10px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;" onfocus="this.style.borderColor=\'var(--accent)\'" onblur="this.style.borderColor=\'var(--card-border)\'"><button class="btn btn-ghost" onclick="searchNotes()" style="padding:4px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;"><span style="font-size:12px;line-height:1;">🔍</span><span>搜索</span></button><select id="noteGroupFilter" onchange="filterNotesByGroup()" style="padding:4px 8px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;"><option value="">全部分组</option></select><select id="noteSortBy" onchange="renderNotes()" style="padding:4px 8px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;"><option value="updated">按更新时间</option><option value="created">按创建时间</option><option value="title">按标题</option></select><button class="btn btn-ghost" onclick="addSampleNote()" style="padding:4px 10px;font-size:11px;display:inline-flex;align-items:center;gap:4px;"><span style="font-size:12px;line-height:1;">📄</span><span>示例</span></button><button class="btn btn-accent" onclick="createNote()" style="padding:5px 14px;font-size:11px;border-radius:6px;display:inline-flex;align-items:center;gap:4px;"><span style="font-size:12px;line-height:1;">➕</span><span>新建</span></button></div><div style="font-size:10px;color:var(--fg3);margin-bottom:8px;opacity:0.7;flex-shrink:0;">§lightbulb 提示：单击打开便签，按住 Ctrl + 拖动可多选</div><div id="noteList" style="flex:1;overflow-y:auto;"></div></div>';
 
@@ -3131,4 +3135,176 @@ function renderPartials() {
     if (typeof loadFontList === 'function') loadFontList();
     if (typeof initNoteDragSelect === 'function') initNoteDragSelect();
     if (typeof initSearchPage === 'function') initSearchPage();
+    if (typeof _injectTtsSettingsCard === 'function') _injectTtsSettingsCard();
+}
+
+// ── 朗读设置（小米 MiMo TTS） ──
+// 卡片是动态注入的：5 个布局共用同一份设置页模板，改模板字符串容易冲突，
+// 这里单独 append 一张卡，布局升级时不受影响。
+function _ttsUrl(path) {
+    const normalized = String(path || '').replace(/\\/g, '/');
+    return normalized.charAt(0) === '/' ? 'file://' + encodeURI(normalized)
+                                        : 'file:///' + encodeURI(normalized);
+}
+
+function _injectTtsSettingsCard() {
+    const host = document.querySelector('#pageSettings .inline-settings');
+    if (!host || document.getElementById('ttsCard')) return;
+    const card = document.createElement('div');
+    card.className = 'is-card';
+    card.id = 'ttsCard';
+    card.innerHTML =
+        '<div class="is-card-title">🔊 朗读 · 小米 MiMo</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<input id="ttsApiKey" type="password" autocomplete="off" ' +
+        'style="width:100%;padding:6px 10px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;box-sizing:border-box;" ' +
+        'placeholder="粘贴 MiMo API Key">' +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+        '<span style="font-size:10px;color:var(--fg3);width:32px;flex-shrink:0;">音色</span>' +
+        '<select id="ttsVoice" style="flex:1;padding:5px 8px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;"></select>' +
+        '</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        '<button class="btn btn-ghost" id="ttsSaveBtn">保存</button>' +
+        '<button class="btn btn-ghost" id="ttsTestBtn">试听</button>' +
+        '<button class="btn btn-ghost" id="ttsClearBtn">清理缓存</button>' +
+        '</div>' +
+        '<div id="ttsStatus" style="font-size:10px;color:var(--fg3);">未配置</div>' +
+        '<div style="font-size:10px;color:var(--fg3);line-height:1.7;">Key 只保存在本机配置文件中；阅读器右上角 🔊 开始朗读，Esc 停止。</div>' +
+        '</div>';
+    host.appendChild(card);
+    card.querySelector('#ttsSaveBtn').addEventListener('click', saveTtsSettings);
+    card.querySelector('#ttsTestBtn').addEventListener('click', testTtsVoice);
+    card.querySelector('#ttsClearBtn').addEventListener('click', clearTtsCache);
+}
+
+async function _loadTtsCardValues() {
+    if (!api()) return;
+    const select = document.getElementById('ttsVoice');
+    if (!select) return;
+    try {
+        const cfg = await api().get_tts_config();
+        if (!cfg || !cfg.success) return;
+        select.innerHTML = (cfg.voices || []).map(function(v) {
+            return '<option value="' + escapeAttr(v.id) + '">' + escapeHtml(v.label) + '</option>';
+        }).join('');
+        select.value = cfg.voice || cfg.default_voice || '';
+        const keyInput = document.getElementById('ttsApiKey');
+        if (keyInput) keyInput.placeholder = cfg.has_key ? '已保存（留空则不修改）' : '粘贴 MiMo API Key';
+        const status = document.getElementById('ttsStatus');
+        if (status) {
+            status.textContent = cfg.has_key
+                ? ('已配置 · ' + cfg.model + ' · ' + (cfg.voice || ''))
+                : '未配置 API Key，朗读功能不可用';
+            status.style.color = cfg.has_key ? 'var(--success)' : 'var(--fg3)';
+        }
+    } catch (e) { /* 设置页打开时再重试 */ }
+}
+
+async function saveTtsSettings() {
+    if (!api()) return;
+    const keyInput = document.getElementById('ttsApiKey');
+    const select = document.getElementById('ttsVoice');
+    const key = keyInput ? keyInput.value.trim() : '';
+    try {
+        const r = await api().set_tts_config(key || null, select ? select.value : null, null, null);
+        if (r && r.success) {
+            if (keyInput) keyInput.value = '';
+            showToast('朗读设置已保存');
+            _loadTtsCardValues();
+        } else {
+            showToast((r && r.error) || '保存失败');
+        }
+    } catch (e) { showToast('保存失败'); }
+}
+
+async function testTtsVoice() {
+    if (!api()) return;
+    const status = document.getElementById('ttsStatus');
+    if (status) status.textContent = '正在合成试听音频…';
+    try {
+        const r = await api().tts_test();
+        if (!r || !r.success) {
+            if (status) status.textContent = (r && r.error) || '试听失败';
+            showToast((r && r.error) || '试听失败');
+            return;
+        }
+        if (status) status.textContent = '正在播放…';
+        const audio = new Audio(_ttsUrl(r.segments[0].path));
+        audio.onended = function() { _loadTtsCardValues(); };
+        audio.onerror = function() { showToast('音频播放失败'); };
+        await audio.play();
+    } catch (e) { showToast('试听失败'); }
+}
+
+async function clearTtsCache() {
+    if (!api()) return;
+    try {
+        const r = await api().tts_clear_cache();
+        showToast(r && r.success ? ('已清理 ' + r.removed + ' 个语音缓存') : '清理失败');
+    } catch (e) { showToast('清理失败'); }
+}
+
+// ── 新版本弹窗 ──
+// 徽标容易被忽略，发现新版时主动弹一次；同一版本只弹一次（记在 localStorage），
+// 用户选「跳过此版本」后后端也不再推送，连徽标都不亮。
+let _upPromptedVersion = '';
+try { _upPromptedVersion = localStorage.getItem('cardread_update_prompted') || ''; } catch (e) { _upPromptedVersion = ''; }
+
+function _upEnsurePrompt() {
+    let box = document.getElementById('upModal');
+    if (box) return box;
+    box = document.createElement('div');
+    box.className = 'up-modal';
+    box.id = 'upModal';
+    box.innerHTML =
+        '<div class="up-modal-card">' +
+        '<div class="up-modal-head"><span class="up-modal-title">发现新版本</span>' +
+        '<span class="up-modal-close" id="upModalClose">✕</span></div>' +
+        '<div class="up-modal-version" id="upModalVersion"></div>' +
+        '<div class="up-modal-notes" id="upModalNotes"></div>' +
+        '<div class="up-modal-actions">' +
+        '<button class="up-modal-btn ghost" id="upModalSkip">跳过此版本</button>' +
+        '<span class="up-modal-spacer"></span>' +
+        '<button class="up-modal-btn ghost" id="upModalLater">稍后</button>' +
+        '<button class="up-modal-btn primary" id="upModalNow">立即更新</button>' +
+        '</div></div>';
+    document.body.appendChild(box);
+    box.addEventListener('click', function(e) { if (e.target === box) _upClosePrompt(); });
+    document.getElementById('upModalClose').addEventListener('click', _upClosePrompt);
+    document.getElementById('upModalLater').addEventListener('click', _upClosePrompt);
+    document.getElementById('upModalSkip').addEventListener('click', function() {
+        const version = document.getElementById('upModalVersion').dataset.version || '';
+        _upClosePrompt();
+        api().skip_update_version(version).then(function() {
+            showToast('已跳过 ' + version + '，可在版本号菜单里手动检查');
+            const badge = document.getElementById('updateBadge');
+            if (badge) badge.classList.add('hidden');
+        }).catch(function() { showToast('操作失败'); });
+    });
+    document.getElementById('upModalNow').addEventListener('click', function() {
+        _upClosePrompt();
+        openUpdatePanel(false);
+        updateAction('download');
+    });
+    return box;
+}
+
+function _upClosePrompt() {
+    const box = document.getElementById('upModal');
+    if (box) box.classList.remove('active');
+}
+
+function _upMaybePrompt(st) {
+    if (!st || st.phase !== 'available' || !st.remote_version || st.skipped) return;
+    if (_upPanelOpen) return;
+    if (_upPromptedVersion === st.remote_version) return;
+    _upPromptedVersion = st.remote_version;
+    try { localStorage.setItem('cardread_update_prompted', _upPromptedVersion); } catch (e) {}
+    const box = _upEnsurePrompt();
+    const versionEl = document.getElementById('upModalVersion');
+    versionEl.textContent = (st.local_version || '') + '  →  ' + st.remote_version;
+    versionEl.dataset.version = st.remote_version;
+    const notes = document.getElementById('upModalNotes');
+    notes.textContent = (st.notes || '').trim() || '包含若干体验改进与问题修复。';
+    box.classList.add('active');
 }

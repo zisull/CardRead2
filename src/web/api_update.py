@@ -18,6 +18,7 @@ from src.core.updater import DEFAULT_MIRROR_PREFIXES, Updater
 _CHECK_DELAY = 30.0              # 启动后多久做第一次静默检查（避开冷启动峰值）
 _CHECK_INTERVAL = 24 * 3600.0    # 之后每隔多久复查一次
 _MIRROR_SETTING = 'update_mirrors'
+_SKIP_SETTING = 'update_skipped_version'
 _DIRECT_TOKEN = 'direct'         # 配置里存不住空串，用字面量代表「GitHub 直连」
 
 
@@ -100,10 +101,16 @@ class UpdateMixin:
         if not window:
             return
         st = self._updater_obj().status()
+        # 用户选了「跳过此版本」就不再打扰：连徽标都不亮，仍可手动点版本号查看
+        if st['phase'] == 'available' and st['remote_version'] and \
+                self._skipped_version() == st['remote_version']:
+            return
         # ensure_ascii 保持默认 True：非 ASCII 全转义后才是可拼进 JS 源码的安全字面量
         payload = json.dumps({'phase': st['phase'],
                               'remote_version': st['remote_version'],
                               'local_version': st['local_version'],
+                              'notes': st.get('notes', ''),
+                              'skipped': False,
                               # 面板开着时推送要能顶掉上一行文案，否则错误信息会消失
                               'error': st['error']})
         try:
@@ -125,7 +132,22 @@ class UpdateMixin:
 
     def get_update_status(self) -> Dict[str, Any]:
         """前端轮询用：当前阶段、进度、速度、源排名"""
-        return self._updater_obj().status()
+        st = self._updater_obj().status()
+        st['notes'] = st.get('notes', '')
+        remote = st.get('remote_version') or ''
+        st['skipped'] = bool(remote) and self._skipped_version() == remote
+        return st
+
+    def _skipped_version(self) -> str:
+        raw = self._data_store.get_setting(_SKIP_SETTING, '')
+        return raw.strip() if isinstance(raw, str) else ''
+
+    def skip_update_version(self, version: Optional[str] = None) -> Dict[str, Any]:
+        """跳过某个版本：不再弹窗/亮徽标；传空值则取消跳过"""
+        value = (version or '').strip()
+        self._data_store.set_setting(_SKIP_SETTING, value)
+        self._save_immediate()
+        return {'success': True, 'skipped_version': value}
 
     def check_for_updates(self) -> Dict[str, Any]:
         return self._updater_obj().check_async()

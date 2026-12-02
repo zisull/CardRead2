@@ -920,3 +920,42 @@ mark.search-hl { background: rgba(var(--accent-rgb,255,200,0),0.3); color: inher
 .rs-col.today .rs-bar { opacity: 1; box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.5); }
 .rs-day { font-size: 9px; color: var(--fg3); white-space: nowrap; transform: scale(0.9); }
 .rs-foot { font-size: 10px; color: var(--fg3); margin-top: 8px; text-align: right; }
+
+/* ── 新版本弹窗 ── */
+.up-modal {
+    position: fixed; inset: 0; z-index: 200; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.55); backdrop-filter: blur(3px);
+}
+.up-modal.active { display: flex; }
+.up-modal-card {
+    width: min(420px, calc(100vw - 40px));
+    background: var(--bg2); border: 1px solid var(--card-border);
+    border-radius: 14px; padding: 18px 20px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+    animation: upModalIn 0.18s ease;
+}
+@keyframes upModalIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+.up-modal-head { display: flex; align-items: center; margin-bottom: 6px; }
+.up-modal-title { font-size: 15px; font-weight: 700; color: var(--fg); }
+.up-modal-close { margin-left: auto; cursor: pointer; color: var(--fg3); font-size: 13px; padding: 2px 6px; border-radius: 6px; }
+.up-modal-close:hover { color: var(--fg); background: var(--card-hover); }
+.up-modal-version { font-size: 11px; color: var(--accent); margin-bottom: 10px; letter-spacing: 0.3px; }
+.up-modal-notes {
+    font-size: 12px; line-height: 1.8; color: var(--fg2);
+    max-height: 220px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    background: var(--card); border-radius: 8px; padding: 10px 12px;
+}
+.up-modal-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.up-modal-spacer { flex: 1; }
+.up-modal-btn {
+    font-size: 11px; padding: 6px 14px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--card-border); background: transparent; color: var(--fg2);
+    transition: all var(--transition-fast);
+}
+.up-modal-btn:hover { border-color: var(--accent); color: var(--accent); }
+.up-modal-btn.primary {
+    background: var(--accent-grad); border-color: transparent; color: #fff; font-weight: 600;
+}
+.up-modal-btn.primary:hover { filter: brightness(1.1); color: #fff; }
+.up-modal-btn.ghost { color: var(--fg3); }
