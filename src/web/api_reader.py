@@ -50,6 +50,7 @@ class ReaderMixin:
                     if not engine.load_chapter(chapter):
                         engine.chapter_parser.clear()
                         return {'success': False, 'error': '无法加载章节', 'code': ErrorCode.PARSE_ERROR}
+                    self._sync_book_stats(book_name, engine)
                     self._reading_engines[book_name] = engine
                     self._current_book = book_name
                     self._data_store.start_reading_session(book_name)
@@ -57,6 +58,24 @@ class ReaderMixin:
             return {'success': True}
         except Exception as e:
             return {'success': False, 'error': str(e)}
+
+    def _sync_book_stats(self, book_name: str, engine: ReadingEngine) -> None:
+        """用解析出的真实结果校正扫描入库时估算的章节数/字数
+
+        章节数对得上就认为元数据可信，不再遍历全书统计字数（大书有成本）。
+        失败只记录警告，不能影响打开书籍。
+        """
+        try:
+            chapter_count = engine.chapter_count
+            book = self._book_manager.get_book(book_name)
+            needs_fix = (book is None
+                         or (book.total_chapters or 0) != chapter_count
+                         or not (book.word_count or 0))
+            word_count = engine.chapter_parser.get_total_word_count() if needs_fix else None
+            if self._book_manager.sync_book_stats(book_name, chapter_count, word_count):
+                self._invalidate_books_cache()
+        except Exception as e:
+            logger.warning(f"校正书籍元数据失败: {book_name}: {e}")
 
     def _index_book_async(self, book_name: str, engine: ReadingEngine):
         def _do_index():

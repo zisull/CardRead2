@@ -291,6 +291,46 @@ class BookManager:
             return self.data_store.update_book(name, updates)
         return False
 
+    def sync_book_stats(self, name: str, chapter_count: int,
+                        word_count: Optional[int] = None) -> bool:
+        """用真实解析结果校正库内的章节数与字数
+
+        直接丢进书籍目录的书由 scan_books_directory 按 50KB 采样估算元数据，
+        章节数是「样本章节数 × 体积倍数」，大文件能差出好几倍；而书架进度百分比
+        正是用 chapter / total_chapters 算的，估错就会长期显示错误进度。
+        打开书籍时解析器已经拿到真实结果，顺手校正一次即可，此后不再重算。
+
+        Args:
+            name: 书籍名称
+            chapter_count: 解析出的真实章节数
+            word_count: 解析出的真实字数；为 None 时只校正章节数
+
+        Returns:
+            是否写入了校正结果
+        """
+        if not self.data_store or chapter_count <= 0:
+            return False
+        book = self.get_book(name)
+        if not book:
+            return False
+
+        updates: Dict[str, Any] = {}
+        if chapter_count != (book.total_chapters or 0):
+            updates['total_chapters'] = chapter_count
+        if word_count and word_count > 0 and word_count != (book.word_count or 0):
+            updates['word_count'] = word_count
+        if not updates:
+            return False
+
+        try:
+            if not self.update_book(name, updates):
+                return False
+            logger.info(f"已校正书籍元数据: {name} {updates}")
+            return True
+        except Exception as e:
+            logger.warning(f"校正书籍元数据失败: {name}: {e}")
+            return False
+
     _SCAN_SAMPLE_SIZE = SCAN_SAMPLE_SIZE
     _SCAN_EPUB_SAMPLE_ITEMS = 5
 
@@ -304,7 +344,6 @@ class BookManager:
 
     def _lightweight_scan_mobi(self, filepath: str) -> dict:
         """轻量扫描 MOBI 文件元数据"""
-        file_size = os.path.getsize(filepath)
         try:
             import mobi
             tempdir, extracted_path = mobi.extract(filepath)

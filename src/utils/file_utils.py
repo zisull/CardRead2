@@ -37,6 +37,49 @@ def get_appdata_dir() -> str:
     return str(Path(appdata) / 'Cardread Pro')
 
 
+def get_books_dir() -> str:
+    """获取书籍存放目录（与 Api 初始化时使用的目录保持一致）
+
+    注意目录名是单数 ``book``；历史上 main.py 的临时文件清理写成 ``books``，
+    指向一个并不存在的目录，导致清理逻辑从未真正生效。
+    """
+    return os.path.join(get_appdata_dir(), 'book')
+
+
+# 拖放导入时写入书籍目录的临时文件前缀，导入完成后由导入逻辑删除；
+# 进程异常退出会留下残留，启动时统一回收
+DRAG_TEMP_PREFIX = '_drag_tmp_'
+
+
+def cleanup_drag_temp_files(books_dir: str) -> int:
+    """清理拖放导入遗留的临时文件
+
+    Args:
+        books_dir: 书籍目录
+
+    Returns:
+        实际删除的文件数量；目录不存在或读取失败时返回 0
+    """
+    if not os.path.isdir(books_dir):
+        return 0
+    removed = 0
+    try:
+        entries = os.listdir(books_dir)
+    except OSError:
+        return 0
+    for filename in entries:
+        if not filename.startswith(DRAG_TEMP_PREFIX):
+            continue
+        filepath = os.path.join(books_dir, filename)
+        try:
+            if os.path.isfile(filepath):
+                os.remove(filepath)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def get_resource_dirs(base_dir: str) -> dict:
     """获取资源目录结构
 
