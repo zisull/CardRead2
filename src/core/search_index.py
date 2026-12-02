@@ -128,6 +128,17 @@ class SearchIndex:
                     pass
                 self._conn = None
     
+    def indexed_book_names(self) -> set:
+        """返回已完成索引的书名集合（跨书检索据此判断覆盖范围）"""
+        if not self._conn:
+            return set()
+        try:
+            with self._lock:
+                rows = self._conn.execute("SELECT book_name FROM index_metadata").fetchall()
+            return {row[0] for row in rows}
+        except Exception:
+            return set()
+
     def is_indexed(self, book_name: str) -> bool:
         """检查书籍是否已索引
         

@@ -301,6 +301,136 @@ class ReaderMixin:
             logger.error(f"全文检索失败: {e}")
             return {'success': False, 'error': str(e)}
 
+    # ── 跨书检索（书架级） ──
+
+    def search_all_books(self, query: str, per_book: int = 5, max_books: int = 30) -> Dict[str, Any]:
+        """在整个书架已建立的 FTS 索引里搜索，按书分组返回
+
+        只搜「已索引」的书：未索引的书需要完整解析一遍，不能在一次点击里同步做。
+        返回未索引数量，前端据此提示用户建索引。
+        """
+        q = (query or '').strip()
+        empty = {'success': True, 'query': q, 'groups': [], 'total': 0,
+                 'indexed_books': 0, 'unindexed_books': 0}
+        if not q:
+            return empty
+        try:
+            books = self._book_manager.get_all_books_list()
+            display_names = {b.name: b.get_display_name() for b in books}
+            indexed = self._search_index.indexed_book_names()
+            # 多取一些：按相关度排序后要按书分组截断，只取 per_book*max_books 会漏掉后段书
+            hits = self._search_index.search(q, None, max(50, per_book * max_books * 2))
+            groups: List[Dict[str, Any]] = []
+            by_name: Dict[str, Dict[str, Any]] = {}
+            for hit in hits:
+                name = hit.get('book_name')
+                # 索引里可能残留已删书籍的记录
+                if name not in display_names:
+                    continue
+                group = by_name.get(name)
+                if group is None:
+                    if len(groups) >= max_books:
+                        continue
+                    group = {'book_name': name,
+                             'display_name': display_names[name],
+                             'count': 0, 'hits': []}
+                    by_name[name] = group
+                    groups.append(group)
+                group['count'] += 1
+                if len(group['hits']) < per_book:
+                    group['hits'].append({'chapter': hit.get('chapter', 0),
+                                          'context': hit.get('context', '')})
+            return {'success': True, 'query': q, 'groups': groups,
+                    'total': sum(g['count'] for g in groups),
+                    'indexed_books': len(indexed & set(display_names)),
+                    'unindexed_books': sum(1 for b in books if b.name not in indexed)}
+        except Exception as e:
+            logger.error(f"跨书检索失败: {e}")
+            return {**empty, 'success': False, 'error': str(e)}
+
+    def open_search_result(self, book_name: str, chapter: int, query: str = '') -> Dict[str, Any]:
+        """从跨书检索结果跳进阅读器：打开书、定位章节、尽量滚到命中处"""
+        try:
+            if not self._book_manager.get_book(book_name):
+                return {'success': False, 'error': '书籍不存在'}
+            opened = self.open_book(book_name)
+            if not opened.get('success'):
+                return opened
+            chapter = max(0, int(chapter))
+            data = self.get_chapter(book_name, chapter)
+            if not data.get('success'):
+                return data
+            self.open_reader_window(book_name)
+            with self._windows_lock:
+                window = self._reader_windows.get(book_name)
+            if window is not None:
+                payload = json.dumps({'chapter': chapter, 'query': query or ''})
+                with suppress(Exception):
+                    window.evaluate_js(f'window.jumpToText && window.jumpToText({payload})')
+            return {'success': True}
+        except Exception as e:
+            logger.error(f"打开检索结果失败: {e}")
+            return {'success': False, 'error': str(e)}
+
+    def _index_job(self) -> Dict[str, Any]:
+        """全库索引任务的共享状态（惰性创建，避免 Api.__init__ 多一处初始化）"""
+        if not hasattr(self, '_index_job_state'):
+            self._index_job_state = {
+                'running': False, 'total': 0, 'done': 0, 'current': '', 'error': ''}
+            self._index_job_lock = threading.Lock()
+        return self._index_job_state
+
+    def start_index_all(self) -> Dict[str, Any]:
+        """为尚未索引的书籍后台建索引，供跨书检索使用"""
+        state = self._index_job()
+        with self._index_job_lock:
+            if state['running']:
+                return {'success': False, 'error': '已有索引任务在进行'}
+            pending = [b for b in self._book_manager.get_all_books_list()
+                       if not self._search_index.is_indexed(b.name)]
+            state.update(running=True, total=len(pending), done=0, current='', error='')
+        if not pending:
+            state['running'] = False
+            return {'success': True, 'total': 0}
+
+        def _run():
+            try:
+                for book in pending:
+                    if not state['running']:
+                        break
+                    state['current'] = book.name
+                    engine = ReadingEngine(cache_dir=self._dirs.get('cache'))
+                    try:
+                        if engine.load_book(book):
+                            chapters = [engine.get_chapter_content(i) or ''
+                                        for i in range(engine.chapter_count)]
+                            if chapters and not self._search_index.index_book(book.name, chapters):
+                                logger.warning(f"索引失败: {book.name}")
+                    except Exception as e:
+                        logger.warning(f"索引 {book.name} 失败: {e}")
+                    finally:
+                        engine.chapter_parser.clear()
+                        state['done'] += 1
+            finally:
+                state['running'] = False
+                state['current'] = ''
+
+        threading.Thread(target=_run, daemon=True).start()
+        return {'success': True, 'total': len(pending)}
+
+    def cancel_index_all(self) -> Dict[str, Any]:
+        state = self._index_job()
+        state['running'] = False
+        return {'success': True}
+
+    def get_index_job_status(self) -> Dict[str, Any]:
+        state = self._index_job()
+        return {
+            'running': state['running'], 'total': state['total'],
+            'done': state['done'], 'current': state['current'], 'error': state['error'],
+            'indexed_books': len(self._search_index.indexed_book_names()),
+        }
+
     def get_chapter_previews(self, book_name: str) -> List[Dict[str, str]]:
         try:
             if book_name in self._preview_cache:

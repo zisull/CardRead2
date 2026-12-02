@@ -840,3 +840,41 @@ mark.search-hl { background: rgba(var(--accent-rgb,255,200,0),0.3); color: inher
     transition: color 0.15s;
 }
 .note-action-btn-danger:hover { color: var(--danger); }
+/* ── 全库检索 ── */
+.sa-wrap {
+    padding: 18px 22px; height: 100%; display: flex; flex-direction: column;
+    gap: 12px; box-sizing: border-box;
+}
+.sa-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sa-title { font-size: 16px; font-weight: 700; color: var(--fg); letter-spacing: 0.5px; }
+.sa-input {
+    flex: 1; min-width: 200px; padding: 8px 14px; font-size: 13px;
+    border-radius: 8px; border: 1px solid var(--card-border);
+    background: var(--input-bg); color: var(--fg); outline: none;
+    transition: border-color var(--transition-fast);
+}
+.sa-input:focus { border-color: var(--accent); }
+.sa-hint { font-size: 11px; color: var(--fg3); display: flex; align-items: center; gap: 8px; }
+.sa-idx-btn {
+    padding: 3px 10px; font-size: 11px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--accent); background: transparent; color: var(--accent);
+}
+.sa-idx-btn:hover { background: rgba(var(--accent-rgb), 0.1); }
+.sa-job { color: var(--accent); }
+.sa-results { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.sa-group {
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: 10px; padding: 10px 14px;
+}
+.sa-book { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.sa-book-name { font-size: 13px; font-weight: 600; color: var(--fg); }
+.sa-book-count { font-size: 10px; color: var(--fg3); }
+.sa-hit {
+    display: flex; gap: 10px; align-items: baseline;
+    padding: 6px 8px; border-radius: 6px; cursor: pointer;
+    transition: background var(--transition-fast);
+}
+.sa-hit:hover { background: var(--card-hover); }
+.sa-ch { font-size: 10px; color: var(--accent); flex-shrink: 0; width: 56px; }
+.sa-ctx { font-size: 12px; color: var(--fg2); line-height: 1.6; word-break: break-all; }
+.sa-empty { font-size: 12px; color: var(--fg3); text-align: center; padding: 30px 0; }

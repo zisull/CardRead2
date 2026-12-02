@@ -1710,4 +1710,46 @@
             }, 100);
         };
 
+        // 暴露给后端 open_search_result 调用：定位到指定章节并尽量滚到关键词处。
+        // 窗口刚创建时 init 可能还没跑完，这里自带重试，避免 evaluate_js 早于初始化。
+        let _pendingJump = null;
+        function _runPendingJump(attempt) {
+            const p = _pendingJump;
+            if (!p) return;
+            if (!bookName || !chapterCount || !$el.readerContent) {
+                if (attempt > 60) { _pendingJump = null; return; }
+                setTimeout(function() { _runPendingJump(attempt + 1); }, 250);
+                return;
+            }
+            _pendingJump = null;
+            const chapter = Math.max(0, Math.min(Number(p.chapter) || 0, chapterCount - 1));
+            scrollToChapter(chapter).then(function() {
+                setTimeout(function() {
+                    const anchor = document.getElementById('ch-' + chapter);
+                    const query = String(p.query || '');
+                    if (query && anchor) {
+                        // 先把光标放到章节开头，再用浏览器原生查找定位；
+                        // 直接 window.find 会从上次选区继续，可能命中相邻章节
+                        try {
+                            const range = document.createRange();
+                            range.setStart(anchor, 0);
+                            range.collapse(true);
+                            const sel = window.getSelection();
+                            sel.removeAllRanges();
+                            sel.addRange(range);
+                            window.find(query, false, false, true, false, false, false);
+                        } catch (e) {}
+                    } else if (anchor) {
+                        $el.readerContent.scrollTop = anchor.offsetTop - 10;
+                    }
+                    showToast('已定位到检索结果');
+                }, 150);
+            });
+        }
+        window.jumpToText = function(payload) {
+            if (!payload) return;
+            _pendingJump = payload;
+            _runPendingJump(0);
+        };
+
         window.addEventListener('pywebviewready', init);
