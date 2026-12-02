@@ -1016,7 +1016,9 @@ async function removeBookmark(bookName, index) {
 
 async function loadStatsPage() {
     try {
-        const [s, allBooks] = await Promise.all([api().get_stats(), api().get_books()]);
+        const [s, allBooks, rs] = await Promise.all([
+            api().get_stats(), api().get_books(), api().get_reading_stats(30)
+        ]);
         const container = document.getElementById('statsPage');
 
         let html = '<div class="timeline-wrap">';
@@ -1027,6 +1029,8 @@ async function loadStatsPage() {
         html += '<div class="tl-overview-card"><div class="tl-overview-val">' + escapeHtml(s.reading_time) + '</div><div class="tl-overview-label">阅读时长</div></div>';
         html += '<div class="tl-overview-card"><div class="tl-overview-val">' + escapeHtml(s.progress_percent) + '%</div><div class="tl-overview-label">平均进度</div></div>';
         html += '</div>';
+
+        html += _renderReadingTrend(rs);
 
         if (allBooks && allBooks.length > 0) {
             const sorted = [...allBooks].sort((a, b) => {
@@ -1089,6 +1093,53 @@ async function loadStatsPage() {
             item.addEventListener('click', () => openBook(item.dataset.bookName));
         });
     } catch (e) { showToast('加载统计页面失败'); }
+}
+
+// 阅读趋势：近 14 天柱状图 + 连续天数 + 今日目标进度。
+// 用 div 柱状图而不是 SVG，避免宽度拉伸时文字变形。
+function _renderReadingTrend(rs) {
+    if (!rs || !rs.success) return '';
+    const series = (rs.series || []).slice(-14);
+    const goalSeconds = Math.max(60, (rs.goal_minutes || 30) * 60);
+    const maxSeconds = Math.max(goalSeconds, rs.max_day_seconds || 0, 60);
+    const todayStr = series.length ? series[series.length - 1].day : '';
+    const pct = Math.min(100, Math.round((rs.today_seconds || 0) / goalSeconds * 100));
+    const todayText = rs.today_minutes >= 1
+        ? rs.today_minutes + ' 分钟'
+        : (rs.today_seconds > 0 ? rs.today_seconds + ' 秒' : '还没开始');
+
+    let bars = '';
+    series.forEach(function(d) {
+        const height = d.seconds > 0 ? Math.max(3, Math.round(d.seconds / maxSeconds * 100)) : 1;
+        const isToday = d.day === todayStr;
+        const label = d.day.slice(5).replace('-', '/');
+        bars += '<div class="rs-col' + (isToday ? ' today' : '') + '" title="' +
+            escapeAttr(d.day + '：' + Math.round(d.seconds / 60) + ' 分钟') + '">' +
+            '<div class="rs-bar' + (d.seconds > 0 ? '' : ' empty') + '" style="height:' + height + '%"></div>' +
+            '<span class="rs-day">' + escapeHtml(label) + '</span></div>';
+    });
+
+    return '<div class="rs-card">' +
+        '<div class="rs-head"><span class="rs-title">阅读趋势</span>' +
+        '<span class="rs-streak">🔥 连续 ' + (rs.streak_days || 0) + ' 天</span>' +
+        '<span class="rs-spacer"></span>' +
+        '<button class="rs-goal-btn" onclick="editReadingGoal()">目标 ' + (rs.goal_minutes || 30) + ' 分钟 ✎</button></div>' +
+        '<div class="rs-today"><div class="rs-today-bar"><div class="rs-today-fill" style="width:' + pct + '%"></div></div>' +
+        '<span class="rs-today-text">今日 ' + escapeHtml(todayText) + ' / 目标 ' + (rs.goal_minutes || 30) + ' 分钟</span></div>' +
+        '<div class="rs-chart">' + bars + '</div>' +
+        '<div class="rs-foot">近 14 天 · 有 ' + (rs.active_days || 0) + ' 天在读（30 天内）</div>' +
+        '</div>';
+}
+
+function editReadingGoal() {
+    api().get_reading_stats(7).then(function(rs) {
+        showPrompt('每日阅读目标', '每天读多少分钟（5 - 720）', (rs && rs.goal_minutes) || 30, function(val) {
+            api().set_daily_goal(parseInt(val, 10)).then(function(r) {
+                if (r && r.success) { showToast('目标已更新'); loadStatsPage(); }
+                else showToast((r && r.error) || '保存失败');
+            }).catch(function() { showToast('保存失败'); });
+        });
+    }).catch(function() { showToast('读取目标失败'); });
 }
 
 async function loadStats(force) {

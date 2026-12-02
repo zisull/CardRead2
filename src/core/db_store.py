@@ -80,6 +80,13 @@ class DbStore:
                     FOREIGN KEY (book_name) REFERENCES books(name) ON DELETE CASCADE
                 );
 
+                -- 按天累计的阅读秒数：累计总时长只有一个数字，画不出趋势与连续天数，
+                -- 因此单独按天记账（只增不改，删书也不回收）
+                CREATE TABLE IF NOT EXISTS reading_daily (
+                    day TEXT PRIMARY KEY,
+                    seconds INTEGER NOT NULL DEFAULT 0
+                );
+
                 CREATE TABLE IF NOT EXISTS notes (
                     id TEXT PRIMARY KEY,
                     title TEXT DEFAULT '',
@@ -478,6 +485,48 @@ class DbStore:
                 ORDER BY last_read DESC LIMIT 1
             """).fetchone()
             return row['book_name'] if row else None
+
+    # ==================== 阅读统计 ====================
+
+    def add_reading_seconds(self, day: str, seconds: int) -> bool:
+        """把一段阅读时长累加到指定日期（本地时区的 YYYY-MM-DD）"""
+        if not day or seconds <= 0:
+            return False
+        with self._lock:
+            try:
+                conn = self._get_conn()
+                conn.execute("""
+                    INSERT INTO reading_daily (day, seconds) VALUES (?, ?)
+                    ON CONFLICT(day) DO UPDATE SET seconds = seconds + excluded.seconds
+                """, (day, int(seconds)))
+                conn.commit()
+                return True
+            except Exception as e:
+                logger.error(f"累计阅读时长失败: {e}")
+                return False
+
+    def get_reading_daily(self) -> Dict[str, int]:
+        """获取按天累计的阅读秒数 {YYYY-MM-DD: seconds}"""
+        with self._lock:
+            try:
+                conn = self._get_conn()
+                rows = conn.execute("SELECT day, seconds FROM reading_daily").fetchall()
+                return {row['day']: int(row['seconds'] or 0) for row in rows}
+            except Exception as e:
+                logger.error(f"读取阅读统计失败: {e}")
+                return {}
+
+    def clear_reading_daily(self) -> bool:
+        with self._lock:
+            try:
+                conn = self._get_conn()
+                conn.execute("DELETE FROM reading_daily")
+                conn.commit()
+                return True
+            except Exception as e:
+                logger.error(f"清空阅读统计失败: {e}")
+                return False
+
 
     # ==================== 便签操作 ====================
 

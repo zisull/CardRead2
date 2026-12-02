@@ -51,6 +51,10 @@ SCAN_SAMPLE_SIZE = 50 * 1024  # 扫描书籍时读取的样本大小（50KB）
 # 延迟保存配置
 SAVE_DELAY_SECONDS = 5.0  # 延迟保存时间（秒）
 
+# 阅读统计：进行中的会话每隔多久结算一次（秒）
+# 只在关书时结算的话，中途崩溃/强退会丢掉整段时长
+READING_FLUSH_INTERVAL = 300
+
 # 支持的文件格式
 SUPPORTED_EXTENSIONS = {'.txt', '.text', '.log', '.md', '.markdown', '.epub', '.mobi', '.pdb'}
 

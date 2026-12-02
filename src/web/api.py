@@ -5,6 +5,7 @@
 """
 import os
 import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -20,6 +21,7 @@ from src.web.api_helpers import AVAILABLE_LAYOUTS, LAYOUTS_META
 from src.web.api_books import BooksMixin
 from src.web.api_notes import NotesMixin
 from src.web.api_reader import ReaderMixin
+from src.web.api_stats import StatsMixin
 from src.web.api_themes import ThemesMixin
 from src.web.api_update import UpdateMixin
 from src.web.api_windows import WindowsMixin
@@ -30,7 +32,7 @@ from src.config import PREVIEW_CACHE_CAPACITY, COVER_CACHE_CAPACITY
 __all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 
-class Api(BooksMixin, NotesMixin, ReaderMixin, ThemesMixin, WindowsMixin, UpdateMixin):
+class Api(BooksMixin, NotesMixin, ReaderMixin, ThemesMixin, StatsMixin, WindowsMixin, UpdateMixin):
     """pywebview API 类
 
     所有公共方法都可以被 JavaScript 调用。
@@ -85,6 +87,25 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, ThemesMixin, WindowsMixin, Update
         self._init_update()
 
         self._load_data()
+        self._start_reading_flush()
+
+    def _start_reading_flush(self) -> None:
+        """定时把进行中的阅读会话结算到当天统计
+
+        只依赖后台线程，不用 pywebview 定时器：窗口关掉后线程随进程退出。
+        """
+        from src.config import READING_FLUSH_INTERVAL
+
+        def _loop():
+            while True:
+                time.sleep(READING_FLUSH_INTERVAL)
+                try:
+                    if self._data_store.flush_reading_sessions():
+                        self._save_deferred()
+                except Exception as e:
+                    logger.warning(f"结算阅读时长失败: {e}")
+
+        threading.Thread(target=_loop, name='reading-flush', daemon=True).start()
 
     def _load_data(self) -> None:
         """加载初始数据"""

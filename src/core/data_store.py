@@ -316,15 +316,59 @@ class DataStore:
             else:
                 self._last_session_time = time.time()
 
+    def _accumulate_reading(self, seconds: int) -> None:
+        """把已读秒数同时记到累计时长与当天账本（调用方需持有 _lock）"""
+        if seconds <= 0:
+            return
+        self._reading_time += seconds
+        try:
+            from datetime import date
+            self.db_store.add_reading_seconds(date.today().isoformat(), seconds)
+        except Exception as e:
+            # 统计写失败不能影响阅读主流程
+            logger.warning(f"写入阅读统计失败: {e}")
+
+    def flush_reading_sessions(self) -> int:
+        """把进行中会话的已读时长结算到当前日期，但不结束会话
+
+        长会话只在关闭时结算的话，中途崩溃或强退就全丢了；由调用方定时调用，
+        这里只推进每个会话的起点。
+        """
+        now = time.time()
+        total = 0
+        with self._lock:
+            for name, started in list(self._active_sessions.items()):
+                elapsed = int(now - started)
+                if elapsed > 0:
+                    self._accumulate_reading(elapsed)
+                    self._active_sessions[name] = now
+                    total += elapsed
+            if self._last_session_time > 0:
+                elapsed = int(now - self._last_session_time)
+                if elapsed > 0:
+                    self._accumulate_reading(elapsed)
+                    self._last_session_time = now
+                    total += elapsed
+        return total
+
     def stop_reading_session(self, book_name: str = None) -> None:
         with self._lock:
             if book_name and book_name in self._active_sessions:
-                elapsed = round(time.time() - self._active_sessions.pop(book_name))
-                self._reading_time += max(1, elapsed)
+                elapsed = int(time.time() - self._active_sessions.pop(book_name))
+                # 极短的会话（打开即关）也记 1 秒，与旧行为保持一致
+                self._accumulate_reading(max(1, elapsed))
             elif not book_name and self._last_session_time > 0:
-                elapsed = round(time.time() - self._last_session_time)
-                self._reading_time += max(1, elapsed)
+                elapsed = int(time.time() - self._last_session_time)
                 self._last_session_time = 0
+                self._accumulate_reading(max(1, elapsed))
+
+    def get_reading_daily(self) -> Dict[str, int]:
+        """按天累计的阅读秒数，用于统计页曲线与连续天数"""
+        return self.db_store.get_reading_daily()
+
+    def get_reading_time_seconds(self) -> int:
+        return int(self._reading_time)
+
 
     def get_active_sessions(self) -> Dict[str, float]:
         """获取活跃阅读会话
