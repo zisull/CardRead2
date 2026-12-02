@@ -72,6 +72,22 @@ class DbStore:
 
                 CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON bookmarks(book_name);
 
+                -- 划线批注：位置用「原文 + 该章节内第几次出现」描述。
+                -- 不存字符偏移，是因为偏移会随章节重新渲染/解析细节变化而错位，
+                -- 原文+序号对同一份书源是稳定的，也便于导出时直接引用。
+                CREATE TABLE IF NOT EXISTS annotations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    book_name TEXT NOT NULL,
+                    chapter INTEGER NOT NULL,
+                    quote TEXT NOT NULL,
+                    occurrence INTEGER NOT NULL DEFAULT 0,
+                    note TEXT DEFAULT '',
+                    color TEXT DEFAULT 'yellow',
+                    created_at TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_annotations_book ON annotations(book_name, chapter);
+
                 CREATE TABLE IF NOT EXISTS reading_progress (
                     book_name TEXT PRIMARY KEY,
                     chapter INTEGER DEFAULT 0,
@@ -102,7 +118,7 @@ class DbStore:
             # 旧版本删书时不级联子表（外键约束一直未开启），残留的孤儿书签/进度行
             # 既占空间又会让「有书签的书」列表出现已删除的书名，启动时一次性清掉
             orphans = 0
-            for table in ('bookmarks', 'reading_progress'):
+            for table in ('bookmarks', 'reading_progress', 'annotations'):
                 orphans += conn.execute(
                     f"DELETE FROM {table} WHERE book_name NOT IN (SELECT name FROM books)"
                 ).rowcount
@@ -207,6 +223,7 @@ class DbStore:
             try:
                 conn.execute("DELETE FROM bookmarks WHERE book_name = ?", (name,))
                 conn.execute("DELETE FROM reading_progress WHERE book_name = ?", (name,))
+                conn.execute("DELETE FROM annotations WHERE book_name = ?", (name,))
                 conn.execute("DELETE FROM books WHERE name = ?", (name,))
                 conn.commit()
                 return True
@@ -245,6 +262,8 @@ class DbStore:
                              (new_name, old_name))
                 conn.execute("UPDATE reading_progress SET book_name = ? WHERE book_name = ?",
                              (new_name, old_name))
+                conn.execute("UPDATE annotations SET book_name = ? WHERE book_name = ?",
+                             (new_name, old_name))
                 conn.commit()
                 return True
             except Exception as e:
@@ -260,6 +279,7 @@ class DbStore:
             try:
                 conn.execute("DELETE FROM bookmarks")
                 conn.execute("DELETE FROM reading_progress")
+                conn.execute("DELETE FROM annotations")
                 conn.execute("DELETE FROM books")
                 conn.commit()
                 return True
@@ -413,6 +433,98 @@ class DbStore:
                 "SELECT DISTINCT book_name FROM bookmarks"
             ).fetchall()
             return [row['book_name'] for row in rows]
+
+    # ==================== 划线批注 ====================
+
+    def add_annotation(self, book_name: str, chapter: int, quote: str,
+                       occurrence: int = 0, note: str = '',
+                       color: str = 'yellow') -> Optional[int]:
+        """新增划线/批注，返回自增 id；失败返回 None"""
+        with self._lock:
+            try:
+                conn = self._get_conn()
+                cur = conn.execute("""
+                    INSERT INTO annotations
+                        (book_name, chapter, quote, occurrence, note, color, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (book_name, int(chapter), quote, int(occurrence),
+                      note, color, datetime.now().isoformat(timespec='seconds')))
+                conn.commit()
+                return int(cur.lastrowid)
+            except Exception as e:
+                logger.error(f"添加批注失败: {e}")
+                return None
+
+    def get_annotations(self, book_name: str, chapter: Optional[int] = None) -> List[Dict[str, Any]]:
+        with self._lock:
+            conn = self._get_conn()
+            if chapter is None:
+                rows = conn.execute(
+                    "SELECT * FROM annotations WHERE book_name = ? "
+                    "ORDER BY chapter, occurrence, id", (book_name,)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM annotations WHERE book_name = ? AND chapter = ? "
+                    "ORDER BY occurrence, id", (book_name, int(chapter))
+                ).fetchall()
+            return [dict(row) for row in rows]
+
+    def update_annotation(self, annotation_id: int, note: Optional[str] = None,
+                          color: Optional[str] = None) -> bool:
+        updates: Dict[str, Any] = {}
+        if note is not None:
+            updates['note'] = note
+        if color is not None:
+            updates['color'] = color
+        if not updates:
+            return False
+        with self._lock:
+            try:
+                conn = self._get_conn()
+                set_clause = ', '.join(f"{k} = ?" for k in updates)
+                cur = conn.execute(
+                    f"UPDATE annotations SET {set_clause} WHERE id = ?",
+                    list(updates.values()) + [int(annotation_id)]
+                )
+                conn.commit()
+                return cur.rowcount > 0
+            except Exception as e:
+                logger.error(f"更新批注失败: {e}")
+                return False
+
+    def remove_annotation(self, annotation_id: int) -> bool:
+        with self._lock:
+            try:
+                conn = self._get_conn()
+                cur = conn.execute("DELETE FROM annotations WHERE id = ?", (int(annotation_id),))
+                conn.commit()
+                return cur.rowcount > 0
+            except Exception as e:
+                logger.error(f"删除批注失败: {e}")
+                return False
+
+    def remove_book_annotations(self, book_name: str) -> bool:
+        with self._lock:
+            try:
+                conn = self._get_conn()
+                conn.execute("DELETE FROM annotations WHERE book_name = ?", (book_name,))
+                conn.commit()
+                return True
+            except Exception as e:
+                logger.error(f"清空书籍批注失败: {e}")
+                return False
+
+    def count_annotations(self, book_name: Optional[str] = None) -> int:
+        with self._lock:
+            conn = self._get_conn()
+            if book_name:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM annotations WHERE book_name = ?", (book_name,)
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) AS cnt FROM annotations").fetchone()
+            return row['cnt'] if row else 0
 
     # ==================== 阅读进度操作 ====================
 

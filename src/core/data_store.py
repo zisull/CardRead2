@@ -465,6 +465,29 @@ class DataStore:
         """获取有书签的书籍名称"""
         return self.db_store.get_bookmark_book_names()
 
+    # ==================== 划线批注操作（代理到 db_store） ====================
+
+    def get_annotations(self, book_name: str, chapter: Optional[int] = None) -> List[Dict[str, Any]]:
+        return self.db_store.get_annotations(book_name, chapter)
+
+    def add_annotation(self, book_name: str, chapter: int, quote: str,
+                       occurrence: int = 0, note: str = '', color: str = 'yellow') -> Optional[int]:
+        return self.db_store.add_annotation(book_name, chapter, quote, occurrence, note, color)
+
+    def update_annotation(self, annotation_id: int, note: Optional[str] = None,
+                          color: Optional[str] = None) -> bool:
+        return self.db_store.update_annotation(annotation_id, note, color)
+
+    def remove_annotation(self, annotation_id: int) -> bool:
+        return self.db_store.remove_annotation(annotation_id)
+
+    def remove_book_annotations(self, book_name: str) -> bool:
+        return self.db_store.remove_book_annotations(book_name)
+
+    def count_annotations(self, book_name: Optional[str] = None) -> int:
+        return self.db_store.count_annotations(book_name)
+
+
     # ==================== 阅读进度操作（代理到 db_store） ====================
 
     def get_progress(self, book_name: str) -> Optional[Dict[str, Any]]:
