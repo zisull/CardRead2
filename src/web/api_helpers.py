@@ -5,7 +5,6 @@
 import re
 from functools import lru_cache
 from enum import Enum
-from typing import Any, Optional
 
 from src.config import MAX_IMPORT_SIZE, MAX_IMAGE_SIZE, MAX_IMAGE_DATA_URL_SIZE
 

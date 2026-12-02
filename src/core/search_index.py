@@ -9,8 +9,7 @@ import re
 import sqlite3
 import threading
 import time
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from loguru import logger
 

@@ -7,7 +7,6 @@ import tempfile
 import pytest
 
 from src.core.data_store import DataStore
-from src.models.book import Book
 from src.models.bookmark import Bookmark
 
 

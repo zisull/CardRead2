@@ -23,7 +23,7 @@ class WindowsMixin:
         pywebview 6.x 的 set_on_top 平台代码直接在调用线程设置 TopMost，
         从 JS 回调线程调用会死锁，因此这里手动做线程调度。"""
         try:
-            import clr  # noqa: F811
+            import clr  # noqa: F401,F811
             from System import Func
             from System.Windows.Forms import Form
             native = win.native

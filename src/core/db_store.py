@@ -7,8 +7,7 @@ import sqlite3
 import threading
 from contextlib import suppress
 from datetime import datetime
-from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 
 from loguru import logger
 
@@ -622,8 +621,6 @@ class DbStore:
         """
         with self._lock:
             try:
-                conn = self._get_conn()
-                
                 # 迁移书籍数据
                 bookshelf = toml_data.get('bookshelf', {})
                 books = bookshelf.get('books', {})

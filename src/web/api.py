@@ -16,7 +16,7 @@ from src.core.search_index import SearchIndex
 from src.themes.theme_manager import ThemeManager
 from src.utils.file_utils import get_appdata_dir, get_resource_dirs, ensure_dirs_exist, get_bundle_base_path
 from src.utils.lru_cache import LRUCache
-from src.web.api_helpers import AVAILABLE_LAYOUTS, LAYOUTS_META  # 保留供外部引用
+from src.web.api_helpers import AVAILABLE_LAYOUTS, LAYOUTS_META
 from src.web.api_books import BooksMixin
 from src.web.api_notes import NotesMixin
 from src.web.api_reader import ReaderMixin
@@ -25,6 +25,9 @@ from src.web.api_update import UpdateMixin
 from src.web.api_windows import WindowsMixin
 
 from src.config import PREVIEW_CACHE_CAPACITY, COVER_CACHE_CAPACITY
+
+# AVAILABLE_LAYOUTS / LAYOUTS_META 供 main.py 等模块从本模块间接引用，属再导出
+__all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 
 class Api(BooksMixin, NotesMixin, ReaderMixin, ThemesMixin, WindowsMixin, UpdateMixin):

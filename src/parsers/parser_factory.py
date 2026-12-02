@@ -8,7 +8,14 @@ from typing import List, Optional
 from .base_parser import BaseParser
 from .registry import get_registry
 
-from . import txt_parser, epub_parser, md_parser, mobi_parser
+# 导入即注册：各模块用 @register_parser 装饰器把解析器写进注册表，不能删
+from . import txt_parser, epub_parser, md_parser, mobi_parser  # noqa: F401
+
+__all__ = [
+    'ParserFactory', 'get_parser_for_file',
+    # 让「导入即注册」的模块名进入 __all__，静态检查才不会把它当成无用导入
+    'txt_parser', 'epub_parser', 'md_parser', 'mobi_parser',
+]
 
 
 class ParserFactory:

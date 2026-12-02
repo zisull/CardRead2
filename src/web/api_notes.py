@@ -5,7 +5,6 @@
 import json
 import os
 import threading
-import time
 import uuid
 from datetime import datetime
 from contextlib import suppress
@@ -241,7 +240,6 @@ class NotesMixin:
             return False
         url = 'file:///' + os.path.abspath(html_path).replace('\\', '/')
 
-        theme = self._theme_manager.get_current_theme()
         theme_vars = self._get_note_theme_raw()
 
         all_on_top = self._data_store.get_setting('note_always_on_top', {})

@@ -1,6 +1,4 @@
 """TextParser 模块测试"""
-import pytest
-
 from src.utils.text_parser import TextParser
 
 

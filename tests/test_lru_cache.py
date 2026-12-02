@@ -1,6 +1,4 @@
 """LRUCache 模块测试"""
-import pytest
-
 from src.utils.lru_cache import LRUCache
 
 

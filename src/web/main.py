@@ -4,19 +4,14 @@
 """
 import atexit
 import os
-import shutil
 import sys
 import tempfile
-import time
 
 # 进程状态常量
 PROCESS_QUERY_LIMITED_INFORMATION = 0x0400
 STILL_ACTIVE = 259
 
-# 日志 rotation 大小（定义见 src/utils/logging_config.py，此处保留兼容引用）
-from src.utils.logging_config import (  # noqa: E402
-    LOG_ROTATION_SIZE, ERROR_LOG_ROTATION_SIZE, configure_logging,
-)
+from src.utils.logging_config import configure_logging  # noqa: E402
 
 
 def _get_file_this():
@@ -58,7 +53,7 @@ import webview
 from loguru import logger
 
 from src.config import APP_DISPLAY_NAME, APP_VERSION, MAIN_WINDOW_HEIGHT
-from src.utils.file_utils import get_appdata_dir, get_bundle_base_path
+from src.utils.file_utils import get_appdata_dir, get_books_dir, get_bundle_base_path, cleanup_drag_temp_files
 from src.web.api import Api, AVAILABLE_LAYOUTS
 
 
@@ -104,7 +99,7 @@ def _check_single_instance() -> bool:
     except Exception as e:
         # 如果文件锁失败，回退到简单的 PID 检查
         logger.warning(f"文件锁失败，回退到PID检查: {e}")
-        return _check_single_instance_fallback()
+        return _check_pid_file()
 
 
 def _check_single_instance_windows() -> bool:
@@ -194,31 +189,6 @@ def _check_pid_file() -> bool:
         return True
 
 
-def _check_single_instance_fallback() -> bool:
-    """回退方案：简单的 PID 检查（存在竞态条件）"""
-    try:
-        if os.path.exists(_LOCK_FILE):
-            with open(_LOCK_FILE, 'r') as f:
-                old_pid = f.read().strip()
-            if old_pid.isdigit() and _is_process_running(int(old_pid)):
-                return False
-            os.remove(_LOCK_FILE)
-        with open(_LOCK_FILE, 'w') as f:
-            f.write(str(os.getpid()))
-        return True
-    except OSError:
-        try:
-            os.remove(_LOCK_FILE)
-        except OSError:
-            return False
-        try:
-            with open(_LOCK_FILE, 'w') as f:
-                f.write(str(os.getpid()))
-        except OSError:
-            return False
-        return True
-
-
 def _release_lock():
     """释放单实例锁文件。
 
@@ -266,14 +236,6 @@ def setup_logging():
     configure_logging(get_appdata_dir())
 
 
-_SHARED_FILES = ['common.css', 'common.js', 'utils.js']
-
-
-def _distribute_shared_files():
-    """保留向后兼容，扁平化结构后实际为空操作"""
-    pass
-
-
 def get_html_path(layout: str = 'nautical'):
     if layout not in AVAILABLE_LAYOUTS:
         layout = 'nautical'
@@ -282,28 +244,21 @@ def get_html_path(layout: str = 'nautical'):
     if not os.path.isfile(path):
         path = os.path.join(_BASE_PATH, 'static', 'nautical.html')
     if not os.path.isfile(path):
+        # index.html 不在 AVAILABLE_LAYOUTS 中，仅作资源缺失时的兜底，不是可选布局
         path = os.path.join(_BASE_PATH, 'static', 'index.html')
     return path
 
 
 def _cleanup_temp_files():
-    """清理残留的临时文件"""
+    """清理拖放导入遗留的临时文件
+
+    目录必须与导入时写入的目录一致（get_books_dir() → appdata/book），
+    否则残留文件永远清不掉。
+    """
     try:
-        from src.utils.file_utils import get_appdata_dir
-        books_dir = os.path.join(get_appdata_dir(), 'books')
-        if not os.path.isdir(books_dir):
-            return
-        
-        # 清理以 _drag_tmp_ 开头的临时文件
-        for filename in os.listdir(books_dir):
-            if filename.startswith('_drag_tmp_'):
-                filepath = os.path.join(books_dir, filename)
-                try:
-                    if os.path.isfile(filepath):
-                        os.remove(filepath)
-                        logger.debug(f"清理临时文件: {filepath}")
-                except OSError as e:
-                    logger.warning(f"清理临时文件失败: {filepath}, {e}")
+        removed = cleanup_drag_temp_files(get_books_dir())
+        if removed:
+            logger.info(f"已清理拖放导入临时文件 {removed} 个")
     except Exception as e:
         logger.warning(f"清理临时文件时出错: {e}")
 
@@ -320,7 +275,6 @@ def main():
     
     # 清理残留的临时文件
     _cleanup_temp_files()
-    # 扁平化结构后不再需要分发共享文件，所有文件已在 static/ 同一目录
     _is_pyinstaller = getattr(sys, 'frozen', False)
     _mode = 'Nuitka' if _is_nuitka else ('PyInstaller' if _is_pyinstaller else '源码')
     logger.info(f"启动 | v{APP_VERSION} | {_mode}")

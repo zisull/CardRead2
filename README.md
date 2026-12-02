@@ -1,6 +1,6 @@
 # Cardread Pro
 
-> 一款本地电子书阅读器，支持 TXT / Markdown / EPUB / MOBI 格式，拥有 6 种主页布局、20 种内置主题、自动阅读、全文检索、便签系统等丰富功能。
+> 一款本地电子书阅读器，支持 TXT / Markdown / EPUB / MOBI 格式，拥有 5 种主页布局、20 种内置主题、自动阅读、全文检索、便签系统等丰富功能。
 
 ## 下载安装
 
@@ -12,7 +12,7 @@
 |------|------|------|
 | Windows x64 | `CardRead2-Windows-x64.exe` | 单文件，双击即用 |
 | Linux x64 | `CardRead2-Linux-x64` | 需安装 `webkit2gtk` |
-| macOS Intel | `CardRead2-macOS-arm64` | 暂不提供 Intel 包（GitHub 已下线 Intel runner），Intel Mac 请从源码运行 |
+| macOS Intel | — | 暂不提供 Intel 包（GitHub 已下线 Intel runner），Intel Mac 请从源码运行 |
 | macOS Apple Silicon | `CardRead2-macOS-arm64` | M1/M2/M3/M4 芯片 Mac |
 
 ### 从源码运行
@@ -39,13 +39,12 @@ python src/web/main.py
 
 ## 主界面
 
-主界面提供 **6 种布局风格**，可在设置中自由切换。每种布局都包含相同的核心功能区域。
+主界面提供 **5 种布局风格**，可在设置中自由切换。每种布局都包含相同的核心功能区域。
 
 ### 布局一览
 
 | 布局 | 风格 | 特点 |
 |------|------|------|
-| **默认** | 经典列表 | Hero 继续阅读卡 + 标准列表，简洁实用 |
 | **极简风** | 优雅编号 | 大量留白，列表风格，专注阅读本身 |
 | **仪表盘** | HUD 控制台 | 六边形图标 + 环形图表 + 冷蓝配色，科技感十足 |
 | **国风韵** | 水墨意境 | 印章装饰 + 楷体排版 + 文房意境，中式美学 |
@@ -489,7 +488,7 @@ CardRead2/
 │       ├── api_notes.py          #   便签 API
 │       ├── api_windows.py        #   窗口 API
 │       └── static/               #   前端资源
-│           ├── index/elegant/gallery/flow/nautical/vinyl  # 6种布局
+│           ├── elegant/gallery/flow/nautical/vinyl  # 5 种布局（index.html 仅作兜底）
 │           ├── reader.html/js/css     # 阅读器
 │           ├── notes_editor/viewer    # 便签
 │           └── vendor/                # highlight.js

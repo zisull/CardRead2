@@ -7,7 +7,7 @@ import base64
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from bs4 import BeautifulSoup
 from ebooklib import epub, ITEM_DOCUMENT, ITEM_IMAGE
