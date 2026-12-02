@@ -18,10 +18,12 @@ from src.themes.theme_manager import ThemeManager
 from src.utils.file_utils import get_appdata_dir, get_resource_dirs, ensure_dirs_exist, get_bundle_base_path
 from src.utils.lru_cache import LRUCache
 from src.web.api_helpers import AVAILABLE_LAYOUTS, LAYOUTS_META
+from src.web.api_annotations import AnnotationsMixin
 from src.web.api_books import BooksMixin
 from src.web.api_notes import NotesMixin
 from src.web.api_reader import ReaderMixin
 from src.web.api_stats import StatsMixin
+from src.web.api_tts import TTSMixin
 from src.web.api_themes import ThemesMixin
 from src.web.api_update import UpdateMixin
 from src.web.api_windows import WindowsMixin
@@ -32,7 +34,8 @@ from src.config import PREVIEW_CACHE_CAPACITY, COVER_CACHE_CAPACITY
 __all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 
-class Api(BooksMixin, NotesMixin, ReaderMixin, ThemesMixin, StatsMixin, WindowsMixin, UpdateMixin):
+class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
+          StatsMixin, TTSMixin, WindowsMixin, UpdateMixin):
     """pywebview API 类
 
     所有公共方法都可以被 JavaScript 调用。
