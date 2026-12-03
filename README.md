@@ -39,7 +39,7 @@ python src/web/main.py
 
 ## 主界面
 
-主界面提供 **5 种布局风格**，可在设置中自由切换。每种布局都包含相同的核心功能区域。
+主界面提供 **4 种布局风格**，可在设置中自由切换。每种布局都包含相同的核心功能区域。
 
 ### 布局一览
 
@@ -530,7 +530,7 @@ CardRead2/
 │       ├── api_tts.py            #   朗读 API
 │       ├── api_windows.py        #   窗口 API
 │       └── static/               #   前端资源
-│           ├── elegant/gallery/flow/nautical/vinyl  # 5 种布局（index.html 仅作兜底）
+│           ├── elegant/gallery/nautical/vinyl  # 4 种布局（index.html 仅作兜底）
 │           ├── reader.html/js/css     # 阅读器
 │           ├── notes_editor/viewer    # 便签
 │           └── vendor/                # highlight.js

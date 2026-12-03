@@ -20,14 +20,13 @@ _CH_LEVEL1_RE = re.compile(r'^#{1}\s+|^第.{1,4}[章回卷部集篇]|^Chapter\s*
 _CH_LEVEL2_RE = re.compile(r'^#{2}\s+|^第.{1,4}[节]|^\d+\.\d+[\.\s]', re.I)
 _CH_LEVEL3_RE = re.compile(r'^#{3}\s+|^第.{1,4}[小]节|^\d+\.\d+\.\d+', re.I)
 
-AVAILABLE_LAYOUTS = {'elegant', 'gallery', 'flow', 'vinyl', 'nautical'}
+AVAILABLE_LAYOUTS = {'elegant', 'gallery', 'vinyl', 'nautical'}
 
 LAYOUTS_META = [
     {'id': 'nautical', 'name': '航海志', 'desc': '航海风格，船舵/锚元素，深蓝配色，罗盘装饰，大航海时代的阅读冒险'},
     {'id': 'vinyl', 'name': '黑胶片', 'desc': '唱片机界面风格，旋转唱片动画，黑红经典配色，复古音乐质感'},
     {'id': 'elegant', 'name': '极简风', 'desc': '优雅编号列表，留白多、专注阅读'},
     {'id': 'gallery', 'name': '仪表盘', 'desc': 'HUD 风格控制台，六边形图标 + 环形图表 + 冷蓝配色'},
-    {'id': 'flow', 'name': '国风韵', 'desc': '中式水墨风格，印章装饰 + 楷体排版 + 文房意境'},
 ]
 
 
