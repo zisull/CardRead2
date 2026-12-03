@@ -7,7 +7,8 @@ POST {base_url}/chat/completions
 - audio.voice 选预置音色（茉莉/冰糖/苏打/白桦 等）
 - 返回 choices[0].message.audio.data（base64 WAV）
 
-合成分段 + 磁盘缓存：同一段文字同一音色只请求一次，避免重复计费。
+合成分段：一段正文按句切开逐段合成，前端排队播放。音频不常驻——
+落在会话临时目录里，播完由前端触发删除，下次重听重新合成。
 """
 import base64
 import hashlib
@@ -26,6 +27,19 @@ DEFAULT_STYLE = '自然朗读，语速适中，句间适当停顿。'
 # 每段字数上限：太长会让单次请求变慢、失败重试代价高，也让前端等待更久
 SEGMENT_CHARS = 120
 MAX_TEXT_CHARS = 6000
+
+# ── 缓存治理 ──
+# 一段 120 字的 WAV 约 1.2MB，一章两三千万字节都很正常，必须自动回收，
+# 否则读完几本书就是几个 G。策略：按总容量 + 存活天数双限，超出时按最久未用淘汰。
+CACHE_MAX_BYTES = 300 * 1024 * 1024
+CACHE_MAX_AGE_DAYS = 30
+# 合成中断留下的 .part 半成品，超过这个时间就清掉
+PART_MAX_AGE_SECONDS = 3600
+# 淘汰目标水位：一次清理到上限的 80%，避免每写一个文件就扫一遍目录
+CACHE_TRIM_RATIO = 0.8
+# 两次自动清理之间的最小间隔（秒），目录大时 scandir 也不便宜
+_PRUNE_INTERVAL_SECONDS = 90.0
+_last_prune = {}
 
 PRESET_VOICES = [
     {'id': '茉莉', 'label': '茉莉 · 女声 甜润'},
@@ -200,6 +214,7 @@ class MiMoTTS:
         with open(tmp, 'wb') as f:
             f.write(audio)
         os.replace(tmp, path)
+        _maybe_prune(self.cache_dir, keep=path)
         return path
 
     def synthesize_many(self, text: str):
@@ -219,7 +234,7 @@ def clear_cache(cache_dir: str) -> int:
         return 0
     removed = 0
     for name in os.listdir(cache_dir):
-        if not name.endswith('.wav'):
+        if not name.endswith(('.wav', '.part')):
             continue
         try:
             os.remove(os.path.join(cache_dir, name))
@@ -227,3 +242,102 @@ def clear_cache(cache_dir: str) -> int:
         except OSError:
             continue
     return removed
+
+
+def cache_stats(cache_dir: str) -> dict:
+    """统计当前缓存占用（给设置页显示用）"""
+    files, total = 0, 0
+    if os.path.isdir(cache_dir):
+        for entry in os.scandir(cache_dir):
+            if entry.is_file() and entry.name.endswith('.wav'):
+                files += 1
+                try:
+                    total += entry.stat().st_size
+                except OSError:
+                    continue
+    return {'files': files, 'bytes': total}
+
+
+def prune_cache(cache_dir: str, max_bytes: int = CACHE_MAX_BYTES,
+                max_age_days: int = CACHE_MAX_AGE_DAYS,
+                keep: str = '') -> int:
+    """按「存活天数 + 总容量」回收缓存，返回删除的文件数
+
+    Args:
+        cache_dir: 缓存目录
+        max_bytes: 缓存总容量上限
+        max_age_days: 超过这个天数没被使用的音频直接删
+        keep: 不参与淘汰的文件（刚写入的那个）
+    """
+    if not os.path.isdir(cache_dir):
+        return 0
+    import time as _time
+    now = _time.time()
+    age_limit = max_age_days * 86400
+    entries = []
+    removed = 0
+
+    for entry in os.scandir(cache_dir):
+        if not entry.is_file():
+            continue
+        name = entry.name
+        is_wav = name.endswith('.wav')
+        is_part = name.endswith('.part')
+        if not (is_wav or is_part):
+            continue
+        try:
+            st = entry.stat()
+        except OSError:
+            continue
+        # 半成品：合成被中断留下的，放一段时间没人接手就删
+        if is_part:
+            if now - st.st_mtime > PART_MAX_AGE_SECONDS:
+                try:
+                    os.remove(entry.path)
+                    removed += 1
+                except OSError:
+                    pass
+            continue
+        if keep and entry.path == keep:
+            entries.append((st.st_mtime, st.st_size, entry.path))
+            continue
+        if now - st.st_mtime > age_limit:
+            try:
+                os.remove(entry.path)
+                removed += 1
+                continue
+            except OSError:
+                pass
+        entries.append((st.st_mtime, st.st_size, entry.path))
+
+    total = sum(size for _, size, _ in entries)
+    if total <= max_bytes:
+        return removed
+
+    # 超限：最久未用的先删，直到降回水位线（刚写入的那个留到最后）
+    target = int(max_bytes * CACHE_TRIM_RATIO)
+    for _, size, path in sorted(entries, key=lambda e: e[0]):
+        if total <= target:
+            break
+        if keep and path == keep:
+            continue
+        try:
+            os.remove(path)
+            total -= size
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def _maybe_prune(cache_dir: str, keep: str = '') -> None:
+    """节流版 prune：间隔内只跑一次，失败不影响朗读"""
+    import time as _time
+    now = _time.time()
+    if now - _last_prune.get(cache_dir, 0) < _PRUNE_INTERVAL_SECONDS:
+        return
+    _last_prune[cache_dir] = now
+    try:
+        prune_cache(cache_dir, keep=keep)
+    except OSError:
+        pass

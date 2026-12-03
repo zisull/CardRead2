@@ -2246,6 +2246,14 @@
             });
         }
 
+        function _releaseSegment(seg) {
+            // 音频不常驻：这段播完就让后端删掉，下次重听重新合成
+            if (!seg || !seg.path) return;
+            try {
+                if (api() && api().tts_release) api().tts_release(seg.path);
+            } catch (e) {}
+        }
+
         function stopTTS() {
             _ttsActive = false;
             _ttsToken++;
@@ -2253,6 +2261,9 @@
             const audio = _ttsAudioEl();
             try { audio.pause(); } catch (e) {}
             audio.removeAttribute('src');
+            try {
+                if (api() && api().tts_release_all) api().tts_release_all();
+            } catch (e) {}
             _clearTtsHighlight();
             _setTtsBadge('', false);
         }
@@ -2261,6 +2272,32 @@
         function toggleTTS() {
             if (_ttsActive) { stopTTS(); return; }
             startTTS();
+        }
+
+        function _firstVisibleBlockIndex(blocks) {
+            // 从「当前看得见的第一段」开始读：以视口顶部稍下的锚线为准，
+            // 优先选跨过锚线的那段；若可见段都很窄（都止于锚线之上），退回第一个可见段
+            if (!blocks.length) return 0;
+            const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+            const anchor = Math.min(120, vh * 0.2);
+            let firstVisible = -1;
+            for (let i = 0; i < blocks.length; i++) {
+                const el = blocks[i].el;
+                if (!el || !el.getBoundingClientRect) continue;
+                const rect = el.getBoundingClientRect();
+                if (rect.bottom <= 0) continue;
+                if (firstVisible < 0 && rect.top < vh) firstVisible = i;
+                // 必须在视口内且跨过锚线：否则会选到屏幕下方还没出现的段
+                if (rect.bottom > anchor && rect.top < vh) return i;
+            }
+            if (firstVisible >= 0) return firstVisible;
+            // 全都滚到视口上方（章末附近）：退到最后一个仍可见的段
+            for (let i = blocks.length - 1; i >= 0; i--) {
+                const el = blocks[i].el;
+                if (!el || !el.getBoundingClientRect) continue;
+                if (el.getBoundingClientRect().top < vh) return i;
+            }
+            return 0;
         }
 
         async function startTTS() {
@@ -2275,7 +2312,8 @@
                 return;
             }
             _setTtsBadge('🔊 准备朗读…', true);
-            _ttsIndex = 0;
+            _ttsIndex = _firstVisibleBlockIndex(_ttsBlocks);
+            if (_ttsIndex > 0) showToast('从当前可见段落开始朗读');
             await _playBlock(token);
         }
 
@@ -2337,13 +2375,19 @@
                 return;
             }
             const audio = _ttsAudioEl();
-            audio.onended = function() { _playSegments(token, segments, index + 1); };
+            const seg = segments[index] || {};
+            audio.onended = function() {
+                _releaseSegment(seg);
+                _playSegments(token, segments, index + 1);
+            };
             audio.onerror = function() {
                 if (token !== _ttsToken) return;
-                showToast('音频播放失败，已停止朗读');
+                const code = audio.error ? audio.error.code : 0;
+                showToast('音频播放失败（' + code + '），已停止朗读');
                 stopTTS();
             };
-            audio.src = _ttsFileUrl(segments[index].path);
+            // 后端给的是回环 http 地址（WebView2 不认 file://），老逻辑兜底
+            audio.src = seg.url || _ttsFileUrl(seg.path);
             const played = audio.play();
             if (played && played.catch) {
                 played.catch(function() {

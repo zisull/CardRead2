@@ -23,8 +23,11 @@ class _Api(TTSMixin):
 
 
 @pytest.fixture
-def env():
+def env(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
+        tts_dir = os.path.join(tmp, 'tts_session')
+        # 朗读音频目录指向临时目录，避免动到真实 AppData/Temp
+        monkeypatch.setattr('src.web.api_tts.get_tts_temp_dir', lambda: tts_dir)
         store = DataStore(os.path.join(tmp, 'config.toml'))
         store.load()
         api = _Api(store, {'base': tmp, 'cache': os.path.join(tmp, 'cache')})
@@ -102,6 +105,10 @@ class TestSynthesize:
         assert r['success'] is True
         assert len(r['segments']) == 2
         assert r['segments'][0]['path'].endswith('a.wav')
+        # WebView2 不认 file://，每段必须带可播放的 http 地址
+        assert r['segments'][0]['url'].startswith('http://127.0.0.1:')
+        assert r['segments'][0]['url'].endswith('a.wav')
+        assert r['media_base'].startswith('http://127.0.0.1:')
         assert r['voice'] == '茉莉'
 
     def test_tts_error_is_returned(self, env, monkeypatch):
@@ -123,8 +130,33 @@ class TestSynthesize:
 
     def test_clear_cache(self, env):
         api, _, tmp = env
-        os.makedirs(os.path.join(tmp, 'cache', 'tts'), exist_ok=True)
-        open(os.path.join(tmp, 'cache', 'tts', 'x.wav'), 'wb').write(b'x')
+        tts_dir = os.path.join(tmp, 'tts_session')
+        os.makedirs(tts_dir, exist_ok=True)
+        open(os.path.join(tts_dir, 'x.wav'), 'wb').write(b'x')
         r = api.tts_clear_cache()
         assert r['success'] is True
         assert r['removed'] == 1
+
+    def test_release_only_inside_session_dir(self, env):
+        api, _, tmp = env
+        tts_dir = os.path.join(tmp, 'tts_session')
+        os.makedirs(tts_dir, exist_ok=True)
+        inside = os.path.join(tts_dir, 'a.wav')
+        outside = os.path.join(tmp, 'keep.txt')
+        open(inside, 'wb').write(b'x')
+        open(outside, 'wb').write(b'x')
+
+        assert api.tts_release(inside)['success'] is True
+        assert not os.path.exists(inside)
+        # 目录外的文件一律拒绝删除
+        api.tts_release(outside)
+        assert os.path.exists(outside)
+
+    def test_release_all(self, env):
+        api, _, tmp = env
+        tts_dir = os.path.join(tmp, 'tts_session')
+        os.makedirs(tts_dir, exist_ok=True)
+        for name in ('a.wav', 'b.wav'):
+            open(os.path.join(tts_dir, name), 'wb').write(b'x')
+        assert api.tts_release_all()['removed'] == 2
+        assert not os.listdir(tts_dir)

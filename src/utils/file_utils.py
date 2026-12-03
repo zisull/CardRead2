@@ -4,7 +4,17 @@
 """
 import os
 import sys
+import tempfile
 from pathlib import Path
+
+
+def get_tts_temp_dir() -> str:
+    """朗读音频的会话临时目录
+
+    朗读不影响「听一遍」之外的用途，音频不常驻：启动时清空、播完即删。
+    放系统临时目录而不是 AppData，卸载/崩溃后由系统兜底回收。
+    """
+    return os.path.join(tempfile.gettempdir(), 'cardread_tts')
 
 
 def get_bundle_base_path(caller_file: str) -> str:

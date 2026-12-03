@@ -11,8 +11,8 @@ import urllib.error
 
 import pytest
 
-from src.core.tts import (MiMoTTS, TTSError, clear_cache, normalize_wav,
-                          split_text)
+from src.core.tts import (MiMoTTS, TTSError, cache_stats, clear_cache,
+                          normalize_wav, prune_cache, split_text)
 
 
 def make_wav(seconds=0.1, sample_rate=16000):
@@ -152,3 +152,83 @@ class TestClearCache:
         (tmp_path / 'b.txt').write_text('keep')
         assert clear_cache(str(tmp_path)) == 1
         assert (tmp_path / 'b.txt').exists()
+
+    def test_removes_part_leftovers(self, tmp_path):
+        (tmp_path / 'a.wav.123.456.part').write_bytes(b'x')
+        assert clear_cache(str(tmp_path)) == 1
+        assert not list(tmp_path.iterdir())
+
+
+class TestCacheHygiene:
+    """缓存必须自己回收，否则读几本书就是几个 G"""
+
+    def _age(self, path, days):
+        old = os.path.getmtime(path) - days * 86400
+        os.utime(path, (old, old))
+
+    def test_stats(self, tmp_path):
+        (tmp_path / 'a.wav').write_bytes(b'x' * 100)
+        (tmp_path / 'b.wav').write_bytes(b'x' * 200)
+        (tmp_path / 'c.txt').write_text('ignore')
+        stats = cache_stats(str(tmp_path))
+        assert stats == {'files': 2, 'bytes': 300}
+
+    def test_prune_by_age(self, tmp_path):
+        old = tmp_path / 'old.wav'
+        new = tmp_path / 'new.wav'
+        old.write_bytes(b'x' * 100)
+        new.write_bytes(b'x' * 100)
+        self._age(old, 40)
+        removed = prune_cache(str(tmp_path), max_bytes=10 ** 9, max_age_days=30)
+        assert removed == 1
+        assert not old.exists() and new.exists()
+
+    def test_prune_by_size_keeps_newest(self, tmp_path):
+        files = []
+        for i in range(5):
+            p = tmp_path / f'{i}.wav'
+            p.write_bytes(b'x' * 1000)
+            self._age(p, 10 - i)  # i 越大越新
+            files.append(p)
+        removed = prune_cache(str(tmp_path), max_bytes=2500, max_age_days=3650)
+        assert removed >= 3
+        total = sum(p.stat().st_size for p in files if p.exists())
+        assert total <= 2500
+        assert files[-1].exists()  # 最新的不能被淘汰
+
+    def test_prune_keeps_specified_file(self, tmp_path):
+        keep = tmp_path / 'keep.wav'
+        keep.write_bytes(b'x' * 1000)
+        self._age(keep, 5)
+        other = tmp_path / 'other.wav'
+        other.write_bytes(b'x' * 1000)
+        self._age(other, 10)
+        prune_cache(str(tmp_path), max_bytes=1000, max_age_days=3650, keep=str(keep))
+        assert keep.exists()
+
+    def test_part_leftover_expires(self, tmp_path):
+        part = tmp_path / 'x.wav.1.2.part'
+        part.write_bytes(b'x')
+        self._age(part, 2)  # 超过 1 小时
+        assert prune_cache(str(tmp_path)) == 1
+        assert not part.exists()
+
+    def test_fresh_part_kept(self, tmp_path):
+        part = tmp_path / 'x.wav.1.2.part'
+        part.write_bytes(b'x')
+        assert prune_cache(str(tmp_path)) == 0
+        assert part.exists()
+
+    def test_synthesize_prunes_by_age(self, tmp_path, monkeypatch):
+        """写新文件时顺带清理过期缓存"""
+        stale = tmp_path / 'stale.wav'
+        stale.write_bytes(b'x' * 64)
+        self._age(stale, 90)
+        calls = []
+        client = MiMoTTS('http://x/v1', 'k', 'mimo-v2.5-tts', '茉莉', str(tmp_path),
+                         opener=make_opener(make_wav(), calls))
+        monkeypatch.setattr('src.core.tts._PRUNE_INTERVAL_SECONDS', 0)
+        monkeypatch.setattr('src.core.tts._last_prune', {})
+        path = client.synthesize('新的一段')
+        assert os.path.isfile(path)
+        assert not stale.exists()
