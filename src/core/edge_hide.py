@@ -14,9 +14,12 @@ import ctypes
 import sys
 import threading
 import time
-from ctypes import wintypes
 
 from loguru import logger
+
+# Linux 没有 ctypes.wintypes，不能放在模块顶层；_Win32 只在 Windows 构造
+if sys.platform == 'win32':
+    from ctypes import wintypes
 
 # 距离屏幕边缘多近算「想贴边」（物理像素）
 SNAP_MARGIN = 12

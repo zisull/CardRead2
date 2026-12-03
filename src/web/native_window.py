@@ -15,9 +15,12 @@ frameless 窗口没有标题栏和边框，pywebview 只能靠前端每帧调
 """
 import ctypes
 import sys
-from ctypes import wintypes
 
 from loguru import logger
+
+# 和 edge_hide 同理：Linux 没有 ctypes.wintypes，Win32 调用只在 Windows 分支里用
+if sys.platform == 'win32':
+    from ctypes import wintypes
 
 WM_NCLBUTTONDOWN = 0x00A1
 
