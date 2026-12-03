@@ -17,6 +17,11 @@ from src.models.bookmark import Bookmark
 from src.models.reading_progress import ReadingProgress
 
 
+# 已下线的设置项：书籍目录固定在 AppData/CardRead2/book，books_dir 从来没被读取过。
+# 留在加载/保存链路上只会让配置文件一直背着一个假开关。
+_DEPRECATED_SETTINGS = {'books_dir'}
+
+
 class _BookmarkManagerAdapter:
     def __init__(self, store: 'DataStore'):
         self._store = store
@@ -79,7 +84,10 @@ class DataStore:
             db_path: 数据库文件路径，默认与配置文件同目录
         """
         self.config_file = config_file
-        self._config = Config(file=config_file, way='toml')
+        # auto_save=False：confull 默认在「加载」阶段就逐节点触发保存，
+        # 一次启动会写盘 60+ 次（每次 fsync），白花 300~400ms。
+        # 这里关掉自动保存，落盘统一走 self.save()。
+        self._config = Config(file=config_file, way='toml', auto_save=False)
         self._lock = threading.RLock()
 
         # 初始化数据库
@@ -166,7 +174,8 @@ class DataStore:
                 'reading_time': self._reading_time,
             }
             _RESERVED_KEYS = {'bookshelf', 'bookmarks', 'reading_progress', 'reading_time', 'notes'}
-            safe_settings = {k: v for k, v in self._settings.items() if k not in _RESERVED_KEYS}
+            safe_settings = {k: v for k, v in self._settings.items()
+                             if k not in _RESERVED_KEYS and k not in _DEPRECATED_SETTINGS}
             data.update(safe_settings)
 
             try:
@@ -181,7 +190,7 @@ class DataStore:
         """重置所有数据，清空配置文件和数据库"""
         with self._lock:
             self._config.del_clean()
-            self._config = Config(file=self.config_file, way='toml')
+            self._config = Config(file=self.config_file, way='toml', auto_save=False)
 
             self.db_store.close()
             db_path = self.db_store.db_path
@@ -234,7 +243,6 @@ class DataStore:
             'background_image_path': data.get('background_image_path', None),
             'background_image_opacity': data.get('background_image_opacity', 0.3),
             'background_image_scale_mode': data.get('background_image_scale_mode', 'cover'),
-            'books_dir': data.get('books_dir', ''),
             'shortcut_scroll_up': data.get('shortcut_scroll_up', 'Up'),
             'shortcut_scroll_down': data.get('shortcut_scroll_down', 'Down'),
             'shortcut_scroll_lines': data.get('shortcut_scroll_lines', 5),
@@ -242,7 +250,8 @@ class DataStore:
             'shortcut_next_chapter': data.get('shortcut_next_chapter', 'Ctrl+Down'),
         })
         reserved_keys = {'bookshelf', 'bookmarks', 'reading_progress', 'reading_time', 'notes'}
-        self._settings.update({k: v for k, v in data.items() if k not in reserved_keys})
+        self._settings.update({k: v for k, v in data.items()
+                               if k not in reserved_keys and k not in _DEPRECATED_SETTINGS})
 
     def get_setting(self, key: str, default: Any = None) -> Any:
         """获取设置项

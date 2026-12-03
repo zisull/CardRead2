@@ -133,3 +133,41 @@ class TestDataStoreProgress:
         store.progress_manager.update_progress('to_remove', 0, 0)
         store.progress_manager.remove_progress('to_remove')
         assert store.progress_manager.has_progress('to_remove') is False
+
+
+class TestDeprecatedSettings:
+    def test_books_dir_dropped(self, tmp_path):
+        """books_dir 从来没被真正使用，加载时应被丢弃、保存时不再写回"""
+        cfg = tmp_path / 'read_config.toml'
+        cfg.write_text('books_dir = "D:/旧设置"\nfont_size = 18\n', encoding='utf-8')
+
+        from src.core.data_store import DataStore
+        ds = DataStore(str(cfg))
+        ds.load()
+        assert 'books_dir' not in ds._settings
+        assert ds.get_setting('font_size') == 18
+        ds.save()
+        ds.close()
+
+        text = cfg.read_text(encoding='utf-8')
+        assert 'books_dir' not in text
+        assert 'font_size' in text
+
+
+class TestDeprecatedSettings:
+    def test_books_dir_dropped(self, tmp_path):
+        """books_dir 从来没被真正使用，加载时应被丢弃、保存时不再写回"""
+        cfg = tmp_path / 'read_config.toml'
+        cfg.write_text('books_dir = "D:/旧设置"\nfont_size = 18\n', encoding='utf-8')
+
+        from src.core.data_store import DataStore
+        ds = DataStore(str(cfg))
+        ds.load()
+        assert 'books_dir' not in ds._settings
+        assert ds.get_setting('font_size') == 18
+        ds.save()
+        ds.close()
+
+        text = cfg.read_text(encoding='utf-8')
+        assert 'books_dir' not in text
+        assert 'font_size' in text
