@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from src.utils.file_utils import get_bundle_base_path
+from src.web.webview_tweaks import enable_native_context_menu
 
 
 def _safe_destroy(win):
@@ -206,6 +207,7 @@ class NotesMixin:
             x=win_x, y=win_y,
         )
         win._note_id = note_id
+        enable_native_context_menu(win)
 
         def on_loaded():
             with suppress(Exception):
@@ -268,6 +270,7 @@ class NotesMixin:
             x=win_x, y=win_y,
         )
         win._note_id = note_id
+        enable_native_context_menu(win)
 
         def on_loaded():
             with suppress(Exception):

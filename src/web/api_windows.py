@@ -10,6 +10,7 @@ from contextlib import suppress
 from typing import Any, Dict
 
 from loguru import logger
+from src.web.webview_tweaks import enable_native_context_menu
 
 
 class WindowsMixin:
@@ -117,6 +118,7 @@ class WindowsMixin:
             background_color='#0c0c14'
         )
         self._window = window
+        enable_native_context_menu(window)
         self._is_maximized = False
 
     def minimize_window(self) -> bool:
@@ -126,6 +128,79 @@ class WindowsMixin:
             return True
         except Exception as e:
             logger.error(f"最小化窗口失败: {e}")
+            return False
+
+    # ── 原生拖动 / 缩放 ──
+    # 交给 Windows 的模态拖动循环，避免前端每帧跨进程调用 move_main_window
+
+    def native_window_support(self) -> Dict[str, bool]:
+        from src.web.native_window import support
+        return support(self._window)
+
+    def start_window_drag(self) -> bool:
+        from src.web.native_window import start_drag
+        return start_drag(self._window)
+
+    def start_window_resize(self, edge: str = 'bottom-right') -> bool:
+        from src.web.native_window import start_resize
+        # 最大化状态下拖边框没有意义，先还原
+        try:
+            if self._window and self._is_maximized:
+                self._window.restore()
+                self._is_maximized = False
+        except Exception:
+            pass
+        return start_resize(self._window, edge)
+
+    def resize_main_window(self, width: int, height: int) -> bool:
+        """逐帧缩放的回退路径（原生不可用时才会用到）"""
+        try:
+            if not self._window:
+                return False
+            width = max(900, int(width))
+            height = max(650, int(height))
+            self._window.resize(width, height)
+            return True
+        except Exception as e:
+            logger.debug(f"调整主窗口大小失败: {e}")
+            return False
+
+    def get_main_window_position(self) -> Dict[str, int]:
+        try:
+            if self._window:
+                return {'x': int(self._window.x), 'y': int(self._window.y)}
+        except Exception:
+            pass
+        return {'x': 0, 'y': 0}
+
+    def get_main_window_size(self) -> Dict[str, int]:
+        try:
+            if self._window:
+                return {'width': int(self._window.width), 'height': int(self._window.height)}
+        except Exception:
+            pass
+        return {'width': 0, 'height': 0}
+
+    def get_saved_main_window_size(self) -> Dict[str, int]:
+        """启动时用的窗口尺寸（上次调整过就沿用）"""
+        from src.config import MAIN_WINDOW_HEIGHT
+        geo = self._data_store.get_setting('main_window_size', {}) or {}
+        try:
+            width = int(geo.get('width', 1200))
+            height = int(geo.get('height', MAIN_WINDOW_HEIGHT))
+        except (TypeError, ValueError):
+            width, height = 1200, MAIN_WINDOW_HEIGHT
+        return {'width': max(900, width), 'height': max(650, height)}
+
+    def save_main_window_size(self, width: int, height: int) -> bool:
+        try:
+            self._data_store.set_setting('main_window_size', {
+                'width': max(900, int(width)), 'height': max(650, int(height)),
+            })
+            self._save_immediate()
+            return True
+        except Exception as e:
+            logger.debug(f"保存主窗口尺寸失败: {e}")
             return False
 
     def toggle_maximize(self) -> bool:

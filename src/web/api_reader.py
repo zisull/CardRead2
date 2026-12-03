@@ -18,6 +18,7 @@ from src.core.reading_engine import ReadingEngine
 from src.utils.file_utils import get_bundle_base_path
 from src.utils.text_parser import TextParser
 from src.web.api_helpers import _detect_chapter_level, _validate_book_name, ErrorCode
+from src.web.webview_tweaks import enable_native_context_menu
 
 
 class ReaderMixin:
@@ -159,6 +160,7 @@ class ReaderMixin:
             )
             with self._windows_lock:
                 self._reader_windows[book_name] = reader_window
+            enable_native_context_menu(reader_window)
             return True
         except Exception as e:
             logger.error(f"打开阅读窗口失败: {e}")

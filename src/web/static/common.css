@@ -481,20 +481,79 @@ html, body {
 .page-panel.active { display: flex; flex-direction: column; animation: panelFadeIn 0.18s ease-out forwards; }
 @keyframes panelFadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 #pageLog.active { padding: 20px; overflow: hidden; }
-#logContainer { user-select: text; -webkit-user-select: text; cursor: text; }
-/* 日志页工具栏：图标收小并随文字基线对齐，行高与按钮尺寸统一 */
+/* 日志页：纯文本框视图，拖选/复制走浏览器原生行为 */
+#pageLog .log-view { flex: 1; display: flex; min-height: 0; }
+#pageLog .log-text {
+    flex: 1; min-width: 0; box-sizing: border-box;
+    margin: 0; padding: 9px 11px; border-radius: 8px;
+    border: 1px solid var(--card-border);
+    /* 跟随主题：用输入区面板色，不再写死半透明黑 */
+    background: var(--input-bg, var(--card));
+    color: var(--fg);
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    font-size: 12px; line-height: 1.7;
+    overflow: auto; outline: none;
+    user-select: text; -webkit-user-select: text; cursor: text;
+    transition: border-color .15s;
+}
+#pageLog .log-text:focus { border-color: rgba(var(--accent-rgb), 0.45); }
+#pageLog .log-text ::selection { background: rgba(var(--accent-rgb), 0.25); }
+#pageLog .log-empty { padding: 30px 0; text-align: center; color: var(--fg3); }
+
+/* 单行：时间 + 级别徽标 + 正文，长行横向滚动不折行 */
+#pageLog .log-line {
+    display: flex; gap: 9px; align-items: baseline;
+    padding: 1px 6px; border-radius: 4px;
+    white-space: pre;
+}
+#pageLog .log-line:hover { background: rgba(var(--accent-rgb), 0.07); }
+#pageLog .log-time {
+    flex: 0 0 auto; color: var(--fg3);
+    font-variant-numeric: tabular-nums; font-size: 11px;
+}
+#pageLog .log-lvl {
+    flex: 0 0 auto; width: 62px; font-size: 10px; font-weight: 700;
+    letter-spacing: .4px; color: var(--fg3);
+}
+#pageLog .log-msg { flex: 1 1 auto; color: var(--fg); }
+
+/* 级别配色：只给级别和底色上语义色，正文保持正文色，避免整屏花 */
+#pageLog .log-line.lvl-error { background: rgba(var(--danger-rgb), 0.09); }
+#pageLog .log-line.lvl-error .log-lvl,
+#pageLog .log-line.lvl-error .log-msg { color: var(--danger); }
+
+#pageLog .log-line.lvl-warn { background: rgba(var(--warning-rgb), 0.12); }
+#pageLog .log-line.lvl-warn .log-lvl {
+    /* 浅色主题下纯黄读不清，和正文色混合压暗；深色主题下自动提亮 */
+    color: color-mix(in srgb, var(--warning) 55%, var(--fg));
+}
+
+#pageLog .log-line.lvl-success .log-lvl { color: var(--success); }
+#pageLog .log-line.lvl-debug .log-lvl,
+#pageLog .log-line.lvl-debug .log-msg { color: var(--fg3); }
+
+/* 日志页工具栏：细线小图标，hover 时略微加重，避免抢文字的注意力 */
 #pageLog .log-bar {
     display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
     margin-bottom: 10px; flex-shrink: 0;
 }
-#pageLog .log-bar svg { width: 12px; height: 12px; flex-shrink: 0; }
+#pageLog .log-bar svg {
+    width: 13px; height: 13px; flex-shrink: 0;
+    stroke-width: 1.6; opacity: .82;
+    transition: opacity .15s, stroke-width .15s;
+}
+#pageLog .log-btn:hover svg { opacity: 1; stroke-width: 2; }
 #pageLog .log-title { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; }
-#pageLog .log-title svg { width: 14px; height: 14px; }
+#pageLog .log-title svg { width: 15px; height: 15px; stroke-width: 1.7; opacity: 1; color: var(--accent); }
 #pageLog .log-count { font-size: 11px; color: var(--fg3); white-space: nowrap; }
 #pageLog .log-spacer { flex: 1 1 auto; }
 #pageLog .log-btn {
-    display: inline-flex; align-items: center; gap: 4px;
+    display: inline-flex; align-items: center; gap: 5px;
     padding: 3px 9px; font-size: 11px; line-height: 1.5; border-radius: 14px;
+}
+#pageLog .log-btn-danger:hover {
+    color: var(--danger) !important;
+    border-color: rgba(var(--danger-rgb), 0.35) !important;
 }
 #pageLog .log-input {
     padding: 3px 8px; border-radius: 14px; border: 1px solid var(--card-border);
@@ -506,7 +565,7 @@ html, body {
     display: flex; align-items: flex-start; gap: 4px;
     margin-bottom: 8px; font-size: 11px; color: var(--fg3); line-height: 1.6;
 }
-#pageLog .log-hint svg { width: 11px; height: 11px; flex-shrink: 0; margin-top: 3px; }
+#pageLog .log-hint svg { width: 12px; height: 12px; flex-shrink: 0; margin-top: 3px; stroke-width: 1.7; opacity: .8; }
 #pageLog .log-auto {
     display: inline-flex; align-items: center; gap: 4px;
     font-size: 11px; color: var(--fg3); cursor: pointer; white-space: nowrap;
@@ -959,3 +1018,13 @@ mark.search-hl { background: rgba(var(--accent-rgb,255,200,0),0.3); color: inher
 }
 .up-modal-btn.primary:hover { filter: brightness(1.1); color: #fff; }
 .up-modal-btn.ghost { color: var(--fg3); }
+
+/* 右下角缩放热区：无边框窗口没有系统边框，靠它拖大小 */
+#mainResizeGrip {
+    position: fixed; right: 0; bottom: 0; width: 14px; height: 14px;
+    z-index: 9998; cursor: nwse-resize; color: var(--fg3);
+    background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px);
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    opacity: .22; transition: opacity .15s;
+}
+#mainResizeGrip:hover { opacity: .65; }

@@ -52,9 +52,10 @@ _setup_dll_paths()
 import webview
 from loguru import logger
 
-from src.config import APP_DISPLAY_NAME, APP_VERSION, MAIN_WINDOW_HEIGHT
+from src.config import APP_DISPLAY_NAME, APP_VERSION
 from src.utils.file_utils import get_appdata_dir, get_books_dir, get_bundle_base_path, cleanup_drag_temp_files
 from src.web.api import Api, AVAILABLE_LAYOUTS
+from src.web.webview_tweaks import enable_native_context_menu
 
 
 _BASE_PATH = get_bundle_base_path(__file__)
@@ -288,12 +289,14 @@ def main():
     if not os.path.isfile(html_path):
         logger.error(f"HTML文件不存在: {html_path}")
     
+    # 上次调整过的窗口尺寸沿用，避免每次启动都回到 1200×800
+    win_size = api.get_saved_main_window_size()
     window = webview.create_window(
         title=f'{APP_DISPLAY_NAME} v{APP_VERSION}',
         url=html_path,
         js_api=api,
-        width=1200,
-        height=MAIN_WINDOW_HEIGHT,
+        width=win_size['width'],
+        height=win_size['height'],
         min_size=(900, 650),
         resizable=True,
         text_select=True,
@@ -303,6 +306,7 @@ def main():
     )
     
     api._window = window
+    enable_native_context_menu(window)
 
     api.start_update_watchdog()
 
@@ -313,6 +317,11 @@ def main():
         raise
     finally:
         api.close_all_note_windows()
+        # 朗读音频不常驻，退出时一并清掉
+        try:
+            api.tts_release_all()
+        except Exception as e:
+            logger.debug(f"清理朗读音频失败: {e}")
         for name in list(api._data_store.get_active_sessions().keys()):
             api._data_store.stop_reading_session(name)
         api._save_immediate()

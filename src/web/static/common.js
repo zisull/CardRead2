@@ -367,195 +367,111 @@ async function loadLogs() {
         var data = await api().get_logs(level, 500, search);
         _logData = data.logs || [];
         renderLogs(_logData);
+        _setupLogScrollFollow();
         var el = document.getElementById('logCount');
         if (el) el.textContent = _logData.length + ' 条' + (data.total >= 500 ? '（最近500条）' : '');
     } catch (e) { showToast('加载日志失败: ' + (e.message || e)); }
 }
-// 日志多选状态
-var _selectedLogRows = new Set();
-var _lastClickedLogIndex = -1;
-var _lastRenderedLogCount = 0;
-var _lastRenderedLogMsg = '';
+// 日志视图：按级别着色，但保留浏览器原生框选（不拦 mousedown、不做自定义选择）
+var _logAutoFollow = true;
+var _logRendered = [];
 
-function _buildLogRowHtml(log, index) {
-    var lvl = log.level || 'INFO';
-    var color = lvl === 'ERROR' || lvl === 'CRITICAL' ? 'var(--danger)' : lvl === 'WARNING' ? 'var(--warning)' : lvl === 'DEBUG' ? 'var(--fg3)' : 'var(--accent)';
-    var bg = lvl === 'ERROR' || lvl === 'CRITICAL' ? 'rgba(var(--danger-rgb),0.08)' : lvl === 'WARNING' ? 'rgba(var(--warning-rgb),0.06)' : 'transparent';
-    var time = log.time ? log.time.split(' ')[1] || log.time : '';
-    var logText = time + ' [' + lvl + '] ' + log.message;
-    var isSelected = _selectedLogRows.has(index);
-    var selectedBg = isSelected ? 'rgba(var(--accent-rgb), 0.15)' : bg;
-    var selectedBorder = isSelected ? '1px solid rgba(var(--accent-rgb), 0.4)' : '1px solid transparent';
-    return '<div class="log-row" data-log-index="' + index + '" data-log-text="' + escapeAttr(logText) + '" style="padding:2px 6px;border-radius:4px;background:' + selectedBg + ';border:' + selectedBorder + ';margin-bottom:1px;display:flex;gap:8px;align-items:flex-start;cursor:text;transition:background 0.15s;user-select:text;-webkit-user-select:text;">' +
-        '<span style="color:var(--fg3);flex-shrink:0;min-width:80px;">' + escapeHtml(time) + '</span>' +
-        '<span style="color:' + color + ';flex-shrink:0;min-width:56px;font-weight:600;">' + escapeHtml(lvl) + '</span>' +
-        '<span style="color:var(--fg);word-break:break-all;white-space:pre-wrap;flex:1;">' + escapeHtml(log.message) + '</span>' +
-        '</div>';
+function _logTimeText(log) {
+    return log.time ? (log.time.split(' ')[1] || log.time) : '';
 }
 
-function renderLogs(logs, forceFull) {
-    var el = document.getElementById('logContainer');
+function _logLineText(log) {
+    return _logTimeText(log) + '  [' + (log.level || 'INFO') + ']  ' + (log.message || '');
+}
+
+function _logLevelClass(level) {
+    var lvl = String(level || 'INFO').toUpperCase();
+    if (lvl === 'ERROR' || lvl === 'CRITICAL') return 'lvl-error';
+    if (lvl === 'WARNING' || lvl === 'WARN') return 'lvl-warn';
+    if (lvl === 'DEBUG' || lvl === 'TRACE') return 'lvl-debug';
+    if (lvl === 'SUCCESS') return 'lvl-success';
+    return 'lvl-info';
+}
+
+function renderLogs(logs) {
+    var el = document.getElementById('logView');
     if (!el) return;
-    if (!logs || logs.length === 0) {
-        el.innerHTML = '<div style="text-align:center;color:var(--fg3);padding:40px;">暂无日志</div>';
-        _lastRenderedLogCount = 0;
-        _lastRenderedLogMsg = '';
+    _logRendered = logs || [];
+    var follow = _logAutoFollow;
+    if (!_logRendered.length) {
+        el.innerHTML = '<div class="log-empty">（暂无日志）</div>';
         return;
     }
-
-    var appended = false;
-    if (!forceFull && logs.length > _lastRenderedLogCount && _lastRenderedLogCount > 0) {
-        var boundary = _lastRenderedLogCount - 1;
-        if (logs[boundary].message === _lastRenderedLogMsg) {
-            var frag = document.createDocumentFragment();
-            for (var i = _lastRenderedLogCount; i < logs.length; i++) {
-                var div = document.createElement('div');
-                div.innerHTML = _buildLogRowHtml(logs[i], i);
-                frag.appendChild(div.firstChild);
-            }
-            el.appendChild(frag);
-            appended = true;
-        }
+    var html = '';
+    for (var i = 0; i < _logRendered.length; i++) {
+        var log = _logRendered[i];
+        var lvl = String(log.level || 'INFO').toUpperCase();
+        html += '<div class="log-line ' + _logLevelClass(lvl) + '">' +
+            '<span class="log-time">' + escapeHtml(_logTimeText(log)) + '</span>' +
+            '<span class="log-lvl">' + escapeHtml(lvl) + '</span>' +
+            '<span class="log-msg">' + escapeHtml(log.message || '') + '</span>' +
+            '</div>';
     }
-
-    if (!appended) {
-        var html = '';
-        for (var i = 0; i < logs.length; i++) {
-            html += _buildLogRowHtml(logs[i], i);
-        }
-        el.innerHTML = html;
-    }
-
-    _lastRenderedLogCount = logs.length;
-    _lastRenderedLogMsg = logs[logs.length - 1].message;
-    if (appended) el.scrollTop = el.scrollHeight;
-
-    setupLogMultiSelect();
+    el.innerHTML = html;
+    if (follow) el.scrollTop = el.scrollHeight;
 }
 
-function setupLogMultiSelect() {
-    var el = document.getElementById('logContainer');
-    if (!el || el._multiSelectReady) return;
-    el._multiSelectReady = true;
-
-    el.addEventListener('mousedown', function(e) {
-        var row = e.target.closest('.log-row');
-        if (!row) return;
-        if (e.ctrlKey || e.metaKey || e.shiftKey) e.preventDefault();
-    });
-
-    el.addEventListener('click', function(e) {
-        var row = e.target.closest('.log-row');
-        if (!row) return;
-        var index = parseInt(row.dataset.logIndex);
-
-        if (e.ctrlKey || e.metaKey) {
-            if (_selectedLogRows.has(index)) {
-                _selectedLogRows.delete(index);
-                row.style.background = '';
-                row.style.border = '1px solid transparent';
-            } else {
-                _selectedLogRows.add(index);
-                row.style.background = 'rgba(var(--accent-rgb), 0.15)';
-                row.style.border = '1px solid rgba(var(--accent-rgb), 0.4)';
-            }
-        } else if (e.shiftKey && _lastClickedLogIndex >= 0) {
-            var start = Math.min(_lastClickedLogIndex, index);
-            var end = Math.max(_lastClickedLogIndex, index);
-            _selectedLogRows.clear();
-            el.querySelectorAll('.log-row').forEach(function(r) {
-                r.style.background = '';
-                r.style.border = '1px solid transparent';
-            });
-            for (var i = start; i <= end; i++) {
-                _selectedLogRows.add(i);
-                var targetRow = el.querySelector('[data-log-index="' + i + '"]');
-                if (targetRow) {
-                    targetRow.style.background = 'rgba(var(--accent-rgb), 0.15)';
-                    targetRow.style.border = '1px solid rgba(var(--accent-rgb), 0.4)';
-                }
-            }
-        } else {
-            _selectedLogRows.clear();
-            el.querySelectorAll('.log-row').forEach(function(r) {
-                r.style.background = '';
-                r.style.border = '1px solid transparent';
-            });
-            _selectedLogRows.add(index);
-            row.style.background = 'rgba(var(--accent-rgb), 0.15)';
-            row.style.border = '1px solid rgba(var(--accent-rgb), 0.4)';
-        }
-
-        _lastClickedLogIndex = index;
-        updateLogSelectionInfo();
+// 用户往上翻看历史后不再强制跟到底，滚回底部才恢复跟随
+function _setupLogScrollFollow() {
+    var el = document.getElementById('logView');
+    if (!el || el._followReady) return;
+    el._followReady = true;
+    el.addEventListener('scroll', function() {
+        _logAutoFollow = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
     });
 }
 
-function updateLogSelectionInfo() {
-    var countEl = document.getElementById('logSelectionCount');
-    if (countEl) {
-        if (_selectedLogRows.size > 0) {
-            countEl.textContent = '已选中 ' + _selectedLogRows.size + ' 条';
-            countEl.style.display = '';
-        } else {
-            countEl.style.display = 'none';
-        }
-    }
+function _logAllText() {
+    if (!_logRendered.length) return '';
+    return _logRendered.map(_logLineText).join('\n');
 }
 
-function copySelectedLogs() {
-    if (_selectedLogRows.size === 0) {
-        showToast('请先选中日志行');
-        return;
-    }
-    
-    var el = document.getElementById('logContainer');
+function copyLogText() {
+    var el = document.getElementById('logView');
     if (!el) return;
-    
-    var texts = [];
-    _selectedLogRows.forEach(function(index) {
-        var row = el.querySelector('[data-log-index="' + index + '"]');
-        if (row) {
-            texts.push(row.dataset.logText);
-        }
-    });
-    
-    if (texts.length > 0) {
-        navigator.clipboard.writeText(texts.join('\n')).then(function() {
-            showToast('已复制 ' + texts.length + ' 条日志');
-        }).catch(function() {
-            showToast('复制失败');
-        });
+    var selected = '';
+    try {
+        var sel = window.getSelection();
+        selected = sel ? sel.toString() : '';
+    } catch (e) { selected = ''; }
+    var text = selected || _logAllText();
+    if (!text) { showToast('没有可复制的日志'); return; }
+    var done = function() { showToast(selected ? '已复制选中内容' : '已复制全部日志'); };
+    var fallback = function() {
+        try {
+            var range = document.createRange();
+            range.selectNodeContents(el);
+            var s2 = window.getSelection();
+            s2.removeAllRanges();
+            s2.addRange(range);
+            document.execCommand('copy');
+            done();
+        } catch (e) { showToast('复制失败，请手动 Ctrl+C'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else {
+        fallback();
     }
 }
 
-function selectAllLogs() {
-    var el = document.getElementById('logContainer');
+function selectAllLogText() {
+    var el = document.getElementById('logView');
     if (!el) return;
-    
-    _selectedLogRows.clear();
-    el.querySelectorAll('.log-row').forEach(function(row) {
-        var index = parseInt(row.dataset.logIndex);
-        _selectedLogRows.add(index);
-        row.style.background = 'rgba(var(--accent-rgb), 0.15)';
-        row.style.border = '1px solid rgba(var(--accent-rgb), 0.4)';
-    });
-    
-    updateLogSelectionInfo();
+    try {
+        var range = document.createRange();
+        range.selectNodeContents(el);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+    } catch (e) {}
 }
 
-function clearLogSelection() {
-    var el = document.getElementById('logContainer');
-    if (!el) return;
-    
-    _selectedLogRows.clear();
-    el.querySelectorAll('.log-row').forEach(function(row) {
-        row.style.background = '';
-        row.style.border = '1px solid transparent';
-    });
-    
-    updateLogSelectionInfo();
-}
 function filterLogs() {
     var search = (document.getElementById('logSearch').value || '').toLowerCase();
     var level = document.getElementById('logLevelFilter').value;
@@ -570,10 +486,10 @@ function filterLogs() {
 }
 function toggleLogAutoRefresh() {
     var checked = document.getElementById('logAutoRefresh').checked;
+    // 先清旧定时器，避免每进一次日志页就多挂一个 interval
+    if (_logAutoTimer) { clearInterval(_logAutoTimer); _logAutoTimer = null; }
     if (checked) {
         _logAutoTimer = setInterval(loadLogs, 5000);
-    } else {
-        if (_logAutoTimer) { clearInterval(_logAutoTimer); _logAutoTimer = null; }
     }
 }
 function clearLogs() {
@@ -583,55 +499,6 @@ function clearLogs() {
             if (r && r.success) { showToast('日志已清空'); loadLogs(); }
             else showToast('清空失败');
         } catch (e) { showToast('清空失败'); }
-    });
-}
-function setupLogContextMenu() {
-    var container = document.getElementById('logContainer');
-    if (!container || container._ctxReady) return;
-    container._ctxReady = true;
-    var menu = document.createElement('div');
-    menu.id = 'logContextMenu';
-    menu.style.cssText = 'position:fixed;z-index:9999;background:var(--card-bg,#232336);border:1px solid var(--card-border);border-radius:8px;padding:4px 0;box-shadow:0 4px 20px rgba(0,0,0,.3);display:none;min-width:140px;';
-    menu.innerHTML = '<div class="log-ctx-item" data-act="selectall" style="padding:6px 16px;cursor:pointer;font-size:13px;color:var(--fg);border-radius:4px;margin:0 4px;">' + ICONS.selectAll + ' 全选</div>' +
-        '<div class="log-ctx-item" data-act="copy" style="padding:6px 16px;cursor:pointer;font-size:13px;color:var(--fg);border-radius:4px;margin:0 4px;">' + ICONS.copy + ' 复制选中</div>';
-    document.body.appendChild(menu);
-    menu.addEventListener('mouseover', function(e) { if (e.target.classList.contains('log-ctx-item')) e.target.style.background = 'var(--hover-bg,rgba(255,255,255,.08))'; });
-    menu.addEventListener('mouseout', function(e) { if (e.target.classList.contains('log-ctx-item')) e.target.style.background = ''; });
-    menu.addEventListener('click', function(e) {
-        var act = e.target.dataset.act;
-        if (act === 'selectall') {
-            var range = document.createRange();
-            range.selectNodeContents(container);
-            var sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(range);
-        } else if (act === 'copy') {
-            var text = window.getSelection().toString();
-            if (!text) {
-                var range2 = document.createRange();
-                range2.selectNodeContents(container);
-                var sel2 = window.getSelection();
-                sel2.removeAllRanges();
-                sel2.addRange(range2);
-                text = sel2.toString();
-            }
-            if (text) {
-                navigator.clipboard.writeText(text).then(function() { showToast('已复制到剪贴板'); }).catch(function() {
-                    document.execCommand('copy');
-                    showToast('已复制到剪贴板');
-                });
-            } else {
-                showToast('没有可复制的内容');
-            }
-        }
-        menu.style.display = 'none';
-    });
-    document.addEventListener('click', function() { menu.style.display = 'none'; });
-    container.addEventListener('contextmenu', function(e) {
-        e.preventDefault();
-        menu.style.left = e.clientX + 'px';
-        menu.style.top = e.clientY + 'px';
-        menu.style.display = 'block';
     });
 }
 
@@ -676,6 +543,7 @@ function navTo(page) {
         if (page === 'shelf' && _shelfDirty) { _shelfDirty = false; loadBooks(); }
         if (page === 'settings') {
             if (typeof _loadTtsCardValues === 'function') _loadTtsCardValues();
+            if (typeof _loadStorageCard === 'function') _loadStorageCard();
             renderThemeGrid();
             renderLayoutSelector();
             if (typeof loadFontList === 'function') loadFontList();
@@ -685,7 +553,7 @@ function navTo(page) {
         if (page === 'bookmark' && _bookmarkDirty) { _bookmarkDirty = false; loadBookmarks(); }
         if (page === 'notes' && _notesDirty) { _notesDirty = false; loadNotes(); }
         if (page === 'stats') loadStatsPage();
-        if (page === 'log') { loadLogs(); toggleLogAutoRefresh(); setupLogContextMenu(); }
+        if (page === 'log') { loadLogs(); toggleLogAutoRefresh(); _setupLogScrollFollow(); }
     }
 }
 
@@ -2707,15 +2575,31 @@ function toggleCapMore(e) {
     if (menu) menu.classList.toggle('show');
 }
 
+// 窗口拖动：优先让 Windows 接管（系统模态循环，零延迟 + 边缘吸附）；
+// 350ms 内窗口没动说明系统没接管，退回逐帧 move，避免标题栏变“假死”。
+let _gestureActive = false;
+document.addEventListener('mousedown', function () { _gestureActive = true; }, true);
+document.addEventListener('mouseup', function () { _gestureActive = false; }, true);
+
 (function setupDrag() {
     const titleBar = document.getElementById('titleBar');
+    if (!titleBar) return;
     let dragging = false, lastX = 0, lastY = 0;
     let _dragRAF = null, dx = 0, dy = 0;
-    titleBar.addEventListener('mousedown', e => {
-        if (e.target.closest('.win-btn') || e.target.closest('input')) return;
-        dragging = true; lastX = e.screenX; lastY = e.screenY;
-        dx = 0; dy = 0;
-    });
+    let nativeDrag = false;
+
+    try {
+        if (api() && api().native_window_support) {
+            api().native_window_support().then(function (s) {
+                nativeDrag = !!(s && s.drag);
+            }).catch(function () { nativeDrag = false; });
+        }
+    } catch (e) { nativeDrag = false; }
+
+    function beginJsDrag(x, y) {
+        dragging = true; lastX = x; lastY = y; dx = 0; dy = 0;
+    }
+
     document.addEventListener('mousemove', e => {
         if (!dragging) return;
         dx += e.screenX - lastX; dy += e.screenY - lastY;
@@ -2728,6 +2612,119 @@ function toggleCapMore(e) {
         }
     });
     document.addEventListener('mouseup', () => { dragging = false; });
+
+    titleBar.addEventListener('mousedown', function (e) {
+        if (e.target.closest('.win-btn') || e.target.closest('input')) return;
+        if (!nativeDrag) { beginJsDrag(e.screenX, e.screenY); return; }
+
+        const sx = e.screenX, sy = e.screenY;
+        let origin = null;
+        try {
+            api().get_main_window_position().then(function (p) { origin = p; }).catch(function () {});
+            api().start_window_drag();
+        } catch (err) {
+            nativeDrag = false;
+            beginJsDrag(sx, sy);
+            return;
+        }
+        // 系统若没接管，窗口位置不会变：这时接管回来，别让用户以为卡死
+        setTimeout(function () {
+            if (!_gestureActive) return;
+            api().get_main_window_position().then(function (pos) {
+                if (!origin || !pos) return;
+                if (Math.abs(pos.x - origin.x) + Math.abs(pos.y - origin.y) < 3) {
+                    nativeDrag = false;
+                    beginJsDrag(sx, sy);
+                }
+            }).catch(function () {});
+        }, 350);
+    });
+})();
+
+// 右下角缩放手柄：frameless 窗口没有系统边框，自己补一个
+(function setupResizeGrip() {
+    if (!document.body || document.getElementById('mainResizeGrip')) return;
+    const grip = document.createElement('div');
+    grip.id = 'mainResizeGrip';
+    grip.title = '拖动调整窗口大小';
+    document.body.appendChild(grip);
+
+    let nativeResize = false;
+    try {
+        if (api() && api().native_window_support) {
+            api().native_window_support().then(function (s) {
+                nativeResize = !!(s && s.resize);
+            }).catch(function () { nativeResize = false; });
+        }
+    } catch (e) { nativeResize = false; }
+
+    let resizing = false, startX = 0, startY = 0, startW = 0, startH = 0;
+
+    function onMove(e) {
+        if (!resizing) return;
+        api().resize_main_window(startW + (e.screenX - startX), startH + (e.screenY - startY));
+    }
+
+    function beginJsResize(size, sx, sy) {
+        resizing = true;
+        startX = sx; startY = sy;
+        startW = (size && size.width) || 1200;
+        startH = (size && size.height) || 800;
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+    }
+
+    let lastSize = null;
+
+    function onUp() {
+        if (!resizing) return;
+        resizing = false;
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        try { api().get_main_window_size().then(function (s) {
+            if (s && s.width) api().save_main_window_size(s.width, s.height);
+        }); } catch (e) {}
+    }
+
+    grip.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const sx = e.screenX, sy = e.screenY;
+
+        if (!nativeResize) {
+            api().get_main_window_size().then(function (s) {
+                lastSize = s;
+                beginJsResize(s, sx, sy);
+            });
+            return;
+        }
+
+        let origin = null;
+        try {
+            api().get_main_window_size().then(function (s) { origin = s; }).catch(function () {});
+            api().start_window_resize('bottom-right').then(function (ok) {
+                if (ok) {
+                    try { api().get_main_window_size().then(function (s) {
+                        if (s && s.width) api().save_main_window_size(s.width, s.height);
+                    }); } catch (err) {}
+                } else {
+                    nativeResize = false;
+                }
+            }).catch(function () { nativeResize = false; });
+        } catch (err) { nativeResize = false; }
+
+        // 同样加个兜底：系统没接管就自己算
+        setTimeout(function () {
+            if (!_gestureActive || resizing) return;
+            api().get_main_window_size().then(function (now) {
+                if (!origin || !now) return;
+                if (now.width === origin.width && now.height === origin.height) {
+                    nativeResize = false;
+                    beginJsResize(now, sx, sy);
+                }
+            }).catch(function () {});
+        }, 350);
+    });
 })();
 
 document.addEventListener('visibilitychange', () => {
@@ -3113,7 +3110,20 @@ function startEditNoteTitle(noteId, currentTitle) {
 // pywebview file:// 不支持父路径回溯，故 HTML 内联于此而非 fetch
 const _PARTIAL_SETTINGS = '<div class="inline-settings"><div class="is-card"><div class="is-card-title">§palette 主题配色</div><div class="theme-grid" id="themeGrid"></div><div class="is-divider"></div><div class="is-label">自定义颜色</div><div class="cap-row" id="colorPalette"><div class="cap-col"><input type="color" class="cap-dot" id="capBg" data-key="bg" value="#f5eed8"><span class="cap-label">背景</span><span class="cap-hex" id="capBgHex">#f5eed8</span></div><div class="cap-col"><input type="color" class="cap-dot" id="capFg" data-key="fg" value="#4a4030"><span class="cap-label">文字</span><span class="cap-hex" id="capFgHex">#4a4030</span></div><div class="cap-col"><input type="color" class="cap-dot" id="capAccent" data-key="accent" value="#b89858"><span class="cap-label">强调</span><span class="cap-hex" id="capAccentHex">#b89858</span></div><div class="cap-col"><input type="color" class="cap-dot" id="capTip" data-key="tip" value="#a09070"><span class="cap-label">提示</span><span class="cap-hex" id="capTipHex">#a09070</span></div><div class="cap-col"><input type="color" class="cap-dot" id="capFontColor" data-key="font_color" value="#574c3c"><span class="cap-label">阅读色</span><span class="cap-hex" id="capFontColorHex">#574c3c</span></div><div class="cap-btns"><button class="btn btn-accent" onclick="randomThemeColors()">🎲 随机</button><button class="btn btn-ghost" onclick="addCustomTheme()">＋ 增加</button><button class="btn btn-ghost" onclick="resetCurrentTheme()">↩ 恢复默认</button><div class="cap-more-btn"><button class="btn btn-ghost" onclick="toggleCapMore(event)">⋯</button><div class="cap-more-menu" id="capMoreMenu"><div class="cap-more-item" onclick="importAllThemes()">📥 导入</div><div class="cap-more-item" onclick="exportAllThemes()">📤 导出</div><div class="cap-more-item" onclick="resetApp()" style="color:var(--danger);">🔄 重置应用</div></div></div></div></div></div><div class="is-card"><div class="is-card-title">§book 阅读排版 <span style="margin-left:auto;cursor:pointer;font-size:9px;color:var(--fg3);font-weight:400;" onclick="resetTypography()">↩ 恢复默认</span></div><div style="display:flex;flex-direction:column;gap:8px;"><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--fg2);width:32px;flex-shrink:0;">字体</span><div id="fontFamilyWrap" class="font-dd-wrap" style="flex:1;position:relative;"><div id="fontFamilyTrigger" class="font-dd-trigger" onclick="toggleFontDropdown()"><span id="fontFamilyLabel">微软雅黑</span><span class="font-dd-arrow">▾</span></div><div id="fontFamilyPanel" class="font-dd-panel"></div></div><input type="hidden" id="fontFamily" value="Microsoft YaHei"><button class="btn btn-ghost" onclick="addCustomFont()" style="padding:3px 8px;font-size:10px;flex-shrink:0;" title="添加字体文件">＋</button><button class="btn btn-ghost" onclick="openFontsFolder()" style="padding:3px 6px;font-size:10px;color:var(--fg3);flex-shrink:0;" title="打开字体文件夹">📂</button></div><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--fg2);width:32px;flex-shrink:0;">行距</span><input type="range" id="lineSpacing" class="is-range" min="8" max="30" step="1" value="18" style="display:none;"><div class="click-bar" data-input="lineSpacing" data-min="8" data-max="30" data-step="1" data-display-div="10"><div class="click-bar-fill"></div><div class="click-bar-dot"></div><div class="click-bar-tooltip"></div></div><span class="sv" style="font-size:10px;width:28px;text-align:right;" id="lineSpacingValue">1.8</span></div><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--fg2);width:32px;flex-shrink:0;">段距</span><input type="range" id="paragraphSpacing" class="is-range" min="-50" max="50" value="20" style="display:none;"><div class="click-bar" data-input="paragraphSpacing" data-min="-50" data-max="50" data-step="1"><div class="click-bar-fill"></div><div class="click-bar-dot"></div><div class="click-bar-tooltip"></div></div><span class="sv" style="font-size:10px;width:28px;text-align:right;" id="paragraphSpacingValue">20</span></div><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--fg2);width:32px;flex-shrink:0;">缩进</span><input type="range" id="textIndent" class="is-range" min="0" max="10" step="1" value="2" style="display:none;"><div class="click-bar" data-input="textIndent" data-min="0" data-max="10" data-step="1"><div class="click-bar-fill"></div><div class="click-bar-dot"></div><div class="click-bar-tooltip"></div></div><span class="sv" style="font-size:10px;width:28px;text-align:right;" id="textIndentValue">2</span></div></div></div><div class="is-card"><div class="is-card-title">§image 背景</div><div style="display:flex;flex-direction:column;gap:6px;"><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--fg3);width:52px;flex-shrink:0;">主页背景</span><span style="font-size:10px;color:var(--fg2);width:18px;flex-shrink:0;" id="homeBgStatus">-</span><input type="range" id="homeBgOpacity" class="is-range" min="1" max="50" value="10" style="display:none;"><div class="click-bar" data-input="homeBgOpacity" data-min="1" data-max="50" data-step="1" data-suffix="%" data-callback="_onHomeBgChange"><div class="click-bar-fill"></div><div class="click-bar-dot"></div><div class="click-bar-tooltip"></div></div><span class="sv" style="font-size:10px;width:28px;text-align:right;" id="homeBgOpacityValue">10%</span><button class="btn btn-ghost" onclick="selectHomeBg()" style="padding:3px 8px;font-size:10px;flex-shrink:0;">选择</button><button class="btn btn-ghost" onclick="clearHomeBg()" style="padding:3px 6px;font-size:10px;color:var(--fg3);flex-shrink:0;">✕</button></div><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--fg3);width:52px;flex-shrink:0;">阅读背景</span><span style="font-size:10px;color:var(--fg2);width:18px;flex-shrink:0;" id="readerBgStatus">-</span><input type="range" id="readerBgOpacity" class="is-range" min="1" max="50" value="8" style="display:none;"><div class="click-bar" data-input="readerBgOpacity" data-min="1" data-max="50" data-step="1" data-suffix="%"><div class="click-bar-fill"></div><div class="click-bar-dot"></div><div class="click-bar-tooltip"></div></div><span class="sv" style="font-size:10px;width:28px;text-align:right;" id="readerBgOpacityValue">8%</span><button class="btn btn-ghost" onclick="selectReaderBg()" style="padding:3px 8px;font-size:10px;flex-shrink:0;">选择</button><button class="btn btn-ghost" onclick="clearReaderBg()" style="padding:3px 6px;font-size:10px;color:var(--fg3);flex-shrink:0;">✕</button></div><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--fg3);width:52px;flex-shrink:0;">便签背景</span><span style="font-size:10px;color:var(--fg2);width:18px;flex-shrink:0;" id="notesBgStatus">-</span><input type="range" id="notesBgOpacity" class="is-range" min="1" max="50" value="8" style="display:none;"><div class="click-bar" data-input="notesBgOpacity" data-min="1" data-max="50" data-step="1" data-suffix="%"><div class="click-bar-fill"></div><div class="click-bar-dot"></div><div class="click-bar-tooltip"></div></div><span class="sv" style="font-size:10px;width:28px;text-align:right;" id="notesBgOpacityValue">8%</span><button class="btn btn-ghost" onclick="selectNotesBg()" style="padding:3px 8px;font-size:10px;flex-shrink:0;">选择</button><button class="btn btn-ghost" onclick="clearNotesBg()" style="padding:3px 6px;font-size:10px;color:var(--fg3);flex-shrink:0;">✕</button></div></div></div></div>';
 
-const _PARTIAL_LOG = '<div class="log-bar"><span class="log-title">§log 应用日志</span><span id="logCount" class="log-count"></span><span id="logSelectionCount" class="log-count" style="color:var(--accent);display:none;"></span><div class="log-spacer"></div><input id="logSearch" class="log-input" type="text" placeholder="搜索日志..." oninput="filterLogs()"><select id="logLevelFilter" class="log-input" onchange="filterLogs()"><option value="ALL">全部级别</option><option value="DEBUG">DEBUG</option><option value="INFO">INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select><button class="btn btn-ghost log-btn" onclick="loadLogs()">§refresh 刷新</button><button class="btn btn-ghost log-btn" onclick="selectAllLogs()">§check 全选</button><button class="btn btn-ghost log-btn" onclick="copySelectedLogs()">§copy 复制选中</button><button class="btn btn-ghost log-btn" style="color:var(--danger);" onclick="clearLogs()">§trash 清空</button><label class="log-auto"><input type="checkbox" id="logAutoRefresh" checked onchange="toggleLogAutoRefresh()">自动刷新</label></div><div class="log-hint">§lightbulb<span>提示：点击选中单行，Ctrl+点击多选，Shift+点击范围选择，选中后可右键复制</span></div><div id="logContainer" style="flex:1;overflow-y:auto;background:rgba(0,0,0,0.3);border-radius:8px;padding:10px;font-family:\'Cascadia Code\',\'Fira Code\',\'Consolas\',monospace;font-size:12px;line-height:1.8;"></div>';
+const _PARTIAL_LOG = '<div class="log-bar">' +
+    '<span class="log-title">§log 应用日志</span>' +
+    '<span id="logCount" class="log-count"></span>' +
+    '<div class="log-spacer"></div>' +
+    '<input id="logSearch" class="log-input" type="text" placeholder="搜索日志…" oninput="filterLogs()">' +
+    '<select id="logLevelFilter" class="log-input" onchange="filterLogs()"><option value="ALL">全部级别</option><option value="DEBUG">DEBUG</option><option value="INFO">INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select>' +
+    '<button class="btn btn-ghost log-btn" onclick="loadLogs()" title="重新拉取日志">§refresh<span>刷新</span></button>' +
+    '<button class="btn btn-ghost log-btn" onclick="copyLogText()" title="复制选中内容；未选中则复制全部">§copy<span>复制</span></button>' +
+    '<button class="btn btn-ghost log-btn" onclick="selectAllLogText()" title="全选（Ctrl+A）">§check<span>全选</span></button>' +
+    '<button class="btn btn-ghost log-btn log-btn-danger" onclick="clearLogs()" title="清空日志文件">§trash<span>清空</span></button>' +
+    '<label class="log-auto"><input type="checkbox" id="logAutoRefresh" checked onchange="toggleLogAutoRefresh()">自动刷新</label>' +
+    '</div>' +
+    '<div class="log-hint">§lightbulb<span>日志按级别着色：鼠标直接拖选、Ctrl+A 全选、Ctrl+C 复制，走浏览器原生选择，可自由框选。</span></div>' +
+    '<div class="log-view"><div id="logView" class="log-text" tabindex="0"></div></div>';
 
 const _PARTIAL_GUIDE = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;"><div class="is-card"><div class="is-card-title">§book 阅读操作</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 左侧点击 / ← / PageUp：上一页</div><div>▪ 右侧点击 / → / PageDown / 空格：下一页</div><div>▪ ↑ / ↓ 方向键：逐行滚动</div><div>▪ 章节首尾自动切换上下章</div><div>▪ Ctrl + ↓：加速向下阅读（+0.25）</div><div>▪ Ctrl + ↑：减速 / 反向向上（-0.25）</div><div>▪ Ctrl + 滚轮：同上调节速度</div><div>▪ Ctrl + F：全文搜索当前书籍</div><div>▪ 选中文字：划线 / 批注 / 复制</div><div>▪ 🔊：朗读本章（需配置 MiMo Key）</div><div>▪ Ctrl + Alt + 滚轮：调节阅读字体大小</div><div>▪ Esc：停止自动 / 关闭面板</div></div></div><div class="is-card"><div class="is-card-title">§bookmark 书签与目录</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 点击底部章节名打开目录，支持搜索和章节预览</div><div>▪ 顶部工具栏 🔖 按钮打开书签面板</div><div>▪ 书签支持添加、编辑描述、点击跳转、单条删除</div><div>▪ 书签支持按添加时间/章节顺序排序</div><div>▪ 书签支持勾选全选后批量删除</div><div>▪ 右键菜单：复制、目录、书签、检索、打开书架、自动阅读</div><div>▪ ✍ 划线批注：汇总、跳转、导出 Markdown</div></div></div><div class="is-card"><div class="is-card-title">§palette 主题与设置</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 🌙/☀ 图标切换深浅主题</div><div>▪ 20种内置配色 + 自定义保存</div><div>▪ 5种主页布局可切换</div><div>▪ 自定义字体、字号、行距</div><div>▪ 设置页 ＋ 按钮添加自定义字体</div><div>▪ 支持导入/导出/随机配色</div><div>▪ 可设置主页/阅读背景图片</div><div>▪ 设置页可配朗读 Key 与每日目标</div></div></div><div class="is-card"><div class="is-card-title">§folder 支持格式</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ <b>TXT</b> — 纯文本（自动识别编码）</div><div>▪ <b>Markdown</b> — .md 文件（支持图片）</div><div>▪ <b>EPUB</b> — 电子书（支持内链封面）</div><div>▪ <b>MOBI</b> — Kindle 格式（自动解析）</div></div></div><div class="is-card"><div class="is-card-title">§lightbulb 小技巧</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 拖放文件到窗口快速导入书籍</div><div>▪ 标题栏拖拽移动窗口</div><div>▪ 右下角拖拽调整窗口大小</div><div>▪ 阅读进度自动保存恢复</div><div>▪ 代码块语法高亮与一键复制</div><div>▪ 右键菜单：重命名、查看详情</div><div>▪ 书架「全库」可跨书搜同一句话</div></div></div><div class="is-card"><div class="is-card-title">§user 作者</div><div id="guideAuthorCard" style="font-size:13px;color:var(--fg);line-height:2.2;"></div></div></div>';
 
@@ -3136,6 +3146,7 @@ function renderPartials() {
     if (typeof initNoteDragSelect === 'function') initNoteDragSelect();
     if (typeof initSearchPage === 'function') initSearchPage();
     if (typeof _injectTtsSettingsCard === 'function') _injectTtsSettingsCard();
+    if (typeof _injectStorageCard === 'function') _injectStorageCard();
 }
 
 // ── 朗读设置（小米 MiMo TTS） ──
@@ -3166,10 +3177,12 @@ function _injectTtsSettingsCard() {
         '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
         '<button class="btn btn-ghost" id="ttsSaveBtn">保存</button>' +
         '<button class="btn btn-ghost" id="ttsTestBtn">试听</button>' +
-        '<button class="btn btn-ghost" id="ttsClearBtn">清理缓存</button>' +
+        '<button class="btn btn-ghost" id="ttsClearBtn">清理朗读音频</button>' +
         '</div>' +
         '<div id="ttsStatus" style="font-size:10px;color:var(--fg3);">未配置</div>' +
-        '<div style="font-size:10px;color:var(--fg3);line-height:1.7;">Key 只保存在本机配置文件中；阅读器右上角 🔊 开始朗读，Esc 停止。</div>' +
+        '<div id="ttsCacheInfo" style="font-size:10px;color:var(--fg3);">缓存统计中…</div>' +
+        '<div style="font-size:10px;color:var(--fg3);line-height:1.7;">Key 只保存在本机配置文件中；' +
+        '音频播完即删、不长期占用磁盘。阅读器右上角 🔊 从当前可见段落开始朗读，Esc 停止。</div>' +
         '</div>';
     host.appendChild(card);
     card.querySelector('#ttsSaveBtn').addEventListener('click', saveTtsSettings);
@@ -3196,6 +3209,11 @@ async function _loadTtsCardValues() {
                 ? ('已配置 · ' + cfg.model + ' · ' + (cfg.voice || ''))
                 : '未配置 API Key，朗读功能不可用';
             status.style.color = cfg.has_key ? 'var(--success)' : 'var(--fg3)';
+        }
+        const cacheInfo = document.getElementById('ttsCacheInfo');
+        if (cacheInfo && cfg.cache) {
+            cacheInfo.textContent = '缓存 ' + cfg.cache.mb + ' MB · ' + cfg.cache.files + ' 段'
+                + '（上限 ' + cfg.cache.max_mb + ' MB，' + cfg.cache.max_age_days + ' 天未用自动清理）';
         }
     } catch (e) { /* 设置页打开时再重试 */ }
 }
@@ -3229,9 +3247,15 @@ async function testTtsVoice() {
             return;
         }
         if (status) status.textContent = '正在播放…';
-        const audio = new Audio(_ttsUrl(r.segments[0].path));
-        audio.onended = function() { _loadTtsCardValues(); };
-        audio.onerror = function() { showToast('音频播放失败'); };
+        const seg = (r.segments && r.segments[0]) || {};
+        // 与阅读页一致：走回环 http（WebView2 拒绝 file:// 媒体）
+        const audio = new Audio(seg.url || _ttsUrl(seg.path));
+        const release = function() {
+            try { if (seg.path) api().tts_release(seg.path); } catch (e) {}
+            _loadTtsCardValues();
+        };
+        audio.onended = release;
+        audio.onerror = function() { release(); showToast('音频播放失败'); };
         await audio.play();
     } catch (e) { showToast('试听失败'); }
 }
@@ -3241,6 +3265,160 @@ async function clearTtsCache() {
     try {
         const r = await api().tts_clear_cache();
         showToast(r && r.success ? ('已清理 ' + r.removed + ' 个语音缓存') : '清理失败');
+        _loadTtsCardValues();
+    } catch (e) { showToast('清理失败'); }
+}
+
+// ── 存储与清理 ──
+// 不做独立导航页：五种布局的导航都要跟着改，而清理是低频操作，
+// 放设置页一张卡就够——占用条、智能勾选、进度都在这儿。
+const _STORAGE_COLORS = {
+    tts: '#7aa2f7', logs: '#e0af68', temp: '#9ece6a',
+    parse_cache: '#bb9af7', books: '#565f89', index: '#7dcfff'
+};
+let _storageTimer = null;
+
+function _fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n + ' B';
+}
+
+function _injectStorageCard() {
+    const host = document.querySelector('#pageSettings .inline-settings');
+    if (!host || document.getElementById('storageCard')) return;
+    const card = document.createElement('div');
+    card.className = 'is-card';
+    card.id = 'storageCard';
+    card.innerHTML =
+        '<div class="is-card-title">🧹 存储与清理</div>' +
+        '<div id="storageSummary" style="font-size:11px;color:var(--fg);">统计中…</div>' +
+        '<div id="storageBar" style="display:flex;height:8px;border-radius:4px;overflow:hidden;' +
+        'background:var(--input-bg);margin:7px 0 6px;"></div>' +
+        '<div id="storageList" style="display:flex;flex-direction:column;gap:6px;"></div>' +
+        '<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">' +
+        '<button class="btn btn-ghost" id="storageScanBtn">重新扫描</button>' +
+        '<button class="btn btn-ghost" id="storageSelAllBtn">全选可清</button>' +
+        '<button class="btn btn-ghost" id="storageCleanBtn">智能清理</button>' +
+        '</div>' +
+        '<div id="storageProgressWrap" style="display:none;margin-top:9px;">' +
+        '<div style="height:6px;background:var(--input-bg);border-radius:3px;overflow:hidden;">' +
+        '<div id="storageProgressBar" style="height:100%;width:0;background:var(--success);transition:width .2s;"></div>' +
+        '</div>' +
+        '<div id="storageProgressText" style="font-size:10px;color:var(--fg3);margin-top:4px;"></div>' +
+        '</div>';
+    host.appendChild(card);
+    card.querySelector('#storageScanBtn').addEventListener('click', _loadStorageCard);
+    card.querySelector('#storageSelAllBtn').addEventListener('click', function() {
+        const boxes = card.querySelectorAll('input[data-key]');
+        const allOn = Array.prototype.every.call(boxes, function(b) { return b.checked; });
+        boxes.forEach(function(b) { b.checked = !allOn; });
+    });
+    card.querySelector('#storageCleanBtn').addEventListener('click', runStorageClean);
+}
+
+function _renderStorage(data) {
+    const items = data.items || [];
+    const total = Number(data.total_bytes) || 0;
+
+    const summary = document.getElementById('storageSummary');
+    if (summary) {
+        const disk = data.disk || {};
+        summary.textContent = '应用数据 ' + _fmtBytes(total)
+            + (disk.free ? (' · 磁盘可用 ' + _fmtBytes(disk.free)) : '');
+    }
+
+    const bar = document.getElementById('storageBar');
+    if (bar) {
+        const base = total || 1;
+        bar.innerHTML = items.filter(function(it) { return it.bytes > 0; }).map(function(it) {
+            const pct = Math.max(1, Math.round(it.bytes * 100 / base));
+            return '<div title="' + escapeAttr(it.label + ' ' + _fmtBytes(it.bytes)) + '" style="width:' + pct +
+                '%;background:' + (_STORAGE_COLORS[it.key] || '#565f89') + ';"></div>';
+        }).join('') || '<div style="width:100%;background:var(--input-bg);"></div>';
+    }
+
+    const list = document.getElementById('storageList');
+    if (!list) return;
+    list.innerHTML = items.map(function(it) {
+        const color = _STORAGE_COLORS[it.key] || '#565f89';
+        const box = it.cleanable
+            ? '<input type="checkbox" data-key="' + escapeAttr(it.key) + '"' +
+              (it.preselected ? ' checked' : '') + ' style="margin:0 0 0 1px;cursor:pointer;">'
+            : '<span style="display:inline-block;width:12px;text-align:center;color:var(--fg3);">—</span>';
+        const tag = it.cleanable
+            ? (it.recommended ? '<span style="color:var(--success);">建议清理</span>' : '')
+            : '<span style="color:var(--fg3);">不清理</span>';
+        return '<label style="display:flex;align-items:center;gap:7px;font-size:11px;cursor:pointer;">' +
+            box +
+            '<span style="width:7px;height:7px;border-radius:50%;background:' + color + ';flex-shrink:0;"></span>' +
+            '<span style="color:var(--fg);min-width:74px;">' + escapeHtml(it.label) + '</span>' +
+            '<span style="color:var(--fg3);min-width:62px;text-align:right;">' + _fmtBytes(it.bytes) + '</span>' +
+            '<span style="color:var(--fg3);min-width:40px;text-align:right;">' + it.files + ' 个</span>' +
+            '<span style="font-size:10px;">' + tag + '</span>' +
+            '<span style="font-size:10px;color:var(--fg3);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
+            escapeHtml(it.desc || '') + '</span>' +
+            '</label>';
+    }).join('');
+}
+
+async function _loadStorageCard() {
+    if (!api() || !document.getElementById('storageCard')) return;
+    if (_storageTimer) { clearInterval(_storageTimer); _storageTimer = null; }
+    try {
+        const data = await api().get_storage_overview();
+        if (!data || !data.success) return;
+        _renderStorage(data);
+        if (data.cleaning) _pollStorageProgress();
+    } catch (e) { /* 下次打开设置再试 */ }
+}
+
+function _pollStorageProgress() {
+    if (_storageTimer) return;
+    const wrap = document.getElementById('storageProgressWrap');
+    const bar = document.getElementById('storageProgressBar');
+    const text = document.getElementById('storageProgressText');
+    const btn = document.getElementById('storageCleanBtn');
+    if (wrap) wrap.style.display = '';
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
+
+    _storageTimer = setInterval(async function() {
+        let p = null;
+        try { p = await api().get_clean_progress(); } catch (e) { return; }
+        if (!p) return;
+        if (bar) bar.style.width = (p.percent || 0) + '%';
+        if (text) {
+            if (p.running) {
+                text.textContent = '正在清理 ' + (p.current || '') + ' · 已释放 ' + _fmtBytes(p.freed)
+                    + ' / ' + _fmtBytes(p.total_bytes) + '（' + (p.percent || 0) + '%）';
+            } else {
+                text.textContent = '清理完成 · 释放 ' + _fmtBytes(p.freed)
+                    + ' · 当前占用 ' + _fmtBytes(p.after)
+                    + (p.failed ? (' · ' + p.failed + ' 个文件被占用未删') : '');
+            }
+        }
+        if (p.running) return;
+        clearInterval(_storageTimer);
+        _storageTimer = null;
+        if (btn) { btn.disabled = false; btn.style.opacity = ''; }
+        showToast('已释放 ' + _fmtBytes(p.freed));
+        _loadStorageCard();
+    }, 250);
+}
+
+async function runStorageClean() {
+    if (!api() || !document.getElementById('storageCard')) return;
+    const keys = Array.prototype.map.call(
+        document.querySelectorAll('#storageList input[data-key]:checked'),
+        function(b) { return b.dataset.key; });
+    if (!keys.length) { showToast('没有勾选要清理的项目'); return; }
+    try {
+        const r = await api().start_smart_clean(keys);
+        if (!r || !r.success) { showToast((r && r.error) || '清理失败'); return; }
+        if (r.nothing) { showToast('没有需要清理的内容'); _loadStorageCard(); return; }
+        _pollStorageProgress();
     } catch (e) { showToast('清理失败'); }
 }
 

@@ -193,3 +193,16 @@ const ICONS = {
 window.ICONS = ICONS;
 
 window.applyThemeVars = applyThemeVars;
+// 原生右键菜单只对「能编辑 / 能复制」的地方放行
+// WebView2 的原生菜单在窗口层统一打开（见 src/web/webview_tweaks.py），
+// 这里把范围收窄：输入框、文本域、可编辑区域、已有选中文字才弹系统菜单，
+// 其余位置保持原来的行为（各页面自己的右键菜单不受影响）。
+document.addEventListener('contextmenu', function (e) {
+    var t = e.target;
+    var editable = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    var selected = '';
+    try { selected = (window.getSelection() || '').toString(); } catch (err) { selected = ''; }
+    if (editable || selected.length > 0) return;
+    e.preventDefault();
+}, true);
+
