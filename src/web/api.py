@@ -23,6 +23,7 @@ from src.web.api_books import BooksMixin
 from src.web.api_notes import NotesMixin
 from src.web.api_reader import ReaderMixin
 from src.web.api_stats import StatsMixin
+from src.web.api_storage import StorageMixin
 from src.web.api_tts import TTSMixin
 from src.web.api_themes import ThemesMixin
 from src.web.api_update import UpdateMixin
@@ -35,7 +36,7 @@ __all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 
 class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
-          StatsMixin, TTSMixin, WindowsMixin, UpdateMixin):
+          StatsMixin, TTSMixin, StorageMixin, WindowsMixin, UpdateMixin):
     """pywebview API 类
 
     所有公共方法都可以被 JavaScript 调用。
@@ -88,6 +89,8 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
 
         self._init_notes()
         self._init_update()
+        # 朗读音频不常驻：启动清掉上次运行留下的临时文件
+        self._reset_tts_session()
 
         self._load_data()
         self._start_reading_flush()
