@@ -307,6 +307,7 @@ def main():
     
     api._window = window
     enable_native_context_menu(window)
+    api._init_edge_hide(window)
 
     api.start_update_watchdog()
 

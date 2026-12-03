@@ -22,6 +22,7 @@ from src.web.api_annotations import AnnotationsMixin
 from src.web.api_books import BooksMixin
 from src.web.api_notes import NotesMixin
 from src.web.api_reader import ReaderMixin
+from src.web.api_edge import EdgeMixin
 from src.web.api_stats import StatsMixin
 from src.web.api_storage import StorageMixin
 from src.web.api_tts import TTSMixin
@@ -36,7 +37,7 @@ __all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 
 class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
-          StatsMixin, TTSMixin, StorageMixin, WindowsMixin, UpdateMixin):
+          StatsMixin, TTSMixin, StorageMixin, EdgeMixin, WindowsMixin, UpdateMixin):
     """pywebview API 类
 
     所有公共方法都可以被 JavaScript 调用。
