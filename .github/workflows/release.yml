@@ -267,12 +267,24 @@ jobs:
       # 更新器只读 releases/latest/download/latest.json，不依赖旧产物。
       # 直接调 API 删 Release（连资产一起），但不动 git tag —— 历史仍可追溯。
       # 放在 Publish 之后：编译/发布失败时不会误删还能用的旧版。
+      # 新版本必须凑齐全部平台产物才删旧版：某个 runner 被取消时（macos-14 偶发
+      # 抢不到机器，job 1 秒即 cancelled），旧版就是该平台唯一的下载入口。
       - name: Keep only the latest release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          required="CardRead2-Windows-x64.zip CardRead2-Linux-x64.tar.gz CardRead2-macOS-arm64.zip"
+          have="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+          missing=""
+          for f in $required; do
+            printf '%s\n' "$have" | grep -qx "$f" || missing="$missing $f"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::新版本缺少产物:$missing —— 保留旧 Release，先不清理"
+            exit 0
+          fi
           gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
             --jq ".[] | select(.draft == false and .tag_name != \"$GITHUB_REF_NAME\") | .id" \
             | while read -r id; do
