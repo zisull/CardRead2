@@ -544,7 +544,6 @@ function navTo(page) {
         if (page === 'settings') {
             if (typeof _loadTtsCardValues === 'function') _loadTtsCardValues();
             if (typeof _loadStorageCard === 'function') _loadStorageCard();
-            if (typeof _loadEdgeCard === 'function') _loadEdgeCard();
             renderThemeGrid();
             renderLayoutSelector();
             if (typeof loadFontList === 'function') loadFontList();
@@ -3126,7 +3125,7 @@ const _PARTIAL_LOG = '<div class="log-bar">' +
     '<div class="log-hint">§lightbulb<span>日志按级别着色：鼠标直接拖选、Ctrl+A 全选、Ctrl+C 复制，走浏览器原生选择，可自由框选。</span></div>' +
     '<div class="log-view"><div id="logView" class="log-text" tabindex="0"></div></div>';
 
-const _PARTIAL_GUIDE = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;"><div class="is-card"><div class="is-card-title">§book 阅读操作</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 左侧点击 / ← / PageUp：上一页</div><div>▪ 右侧点击 / → / PageDown / 空格：下一页</div><div>▪ ↑ / ↓ 方向键：逐行滚动</div><div>▪ 章节首尾自动切换上下章</div><div>▪ Ctrl + ↓：加速向下阅读（+0.25）</div><div>▪ Ctrl + ↑：减速 / 反向向上（-0.25）</div><div>▪ Ctrl + 滚轮：同上调节速度</div><div>▪ Ctrl + F：全文搜索当前书籍</div><div>▪ 选中文字：划线 / 批注 / 复制</div><div>▪ 🔊：朗读本章（需配置 MiMo Key）</div><div>▪ Ctrl + Alt + 滚轮：调节阅读字体大小</div><div>▪ Esc：停止自动 / 关闭面板</div></div></div><div class="is-card"><div class="is-card-title">§bookmark 书签与目录</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 点击底部章节名打开目录，支持搜索和章节预览</div><div>▪ 顶部工具栏 🔖 按钮打开书签面板</div><div>▪ 书签支持添加、编辑描述、点击跳转、单条删除</div><div>▪ 书签支持按添加时间/章节顺序排序</div><div>▪ 书签支持勾选全选后批量删除</div><div>▪ 右键菜单：复制、目录、书签、检索、打开书架、自动阅读</div><div>▪ ✍ 划线批注：汇总、跳转、导出 Markdown</div></div></div><div class="is-card"><div class="is-card-title">§palette 主题与设置</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 🌙/☀ 图标切换深浅主题</div><div>▪ 20种内置配色 + 自定义保存</div><div>▪ 4种主页布局可切换</div><div>▪ 自定义字体、字号、行距</div><div>▪ 设置页 ＋ 按钮添加自定义字体</div><div>▪ 支持导入/导出/随机配色</div><div>▪ 可设置主页/阅读背景图片</div><div>▪ 设置页可配朗读 Key 与每日目标</div></div></div><div class="is-card"><div class="is-card-title">§folder 支持格式</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ <b>TXT</b> — 纯文本（自动识别编码）</div><div>▪ <b>Markdown</b> — .md 文件（支持图片）</div><div>▪ <b>EPUB</b> — 电子书（支持内链封面）</div><div>▪ <b>MOBI</b> — Kindle 格式（自动解析）</div></div></div><div class="is-card"><div class="is-card-title">§lightbulb 小技巧</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 拖放文件到窗口快速导入书籍</div><div>▪ 标题栏拖拽移动窗口</div><div>▪ 右下角拖拽调整窗口大小</div><div>▪ 设置页可开「贴边隐藏」：拖到左右边缘自动收</div><div>▪ 阅读进度自动保存恢复</div><div>▪ 代码块语法高亮与一键复制</div><div>▪ 右键菜单：重命名、查看详情</div><div>▪ 书架「全库」可跨书搜同一句话</div></div></div><div class="is-card"><div class="is-card-title">§user 作者</div><div id="guideAuthorCard" style="font-size:13px;color:var(--fg);line-height:2.2;"></div></div></div>';
+const _PARTIAL_GUIDE = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;"><div class="is-card"><div class="is-card-title">§book 阅读操作</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 左侧点击 / ← / PageUp：上一页</div><div>▪ 右侧点击 / → / PageDown / 空格：下一页</div><div>▪ ↑ / ↓ 方向键：逐行滚动</div><div>▪ 章节首尾自动切换上下章</div><div>▪ Ctrl + ↓：加速向下阅读（+0.25）</div><div>▪ Ctrl + ↑：减速 / 反向向上（-0.25）</div><div>▪ Ctrl + 滚轮：同上调节速度</div><div>▪ Ctrl + F：全文搜索当前书籍</div><div>▪ 选中文字：划线 / 批注 / 复制</div><div>▪ 🔊：朗读本章（需配置 MiMo Key）</div><div>▪ Ctrl + Alt + 滚轮：调节阅读字体大小</div><div>▪ Esc：停止自动 / 关闭面板</div></div></div><div class="is-card"><div class="is-card-title">§bookmark 书签与目录</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 点击底部章节名打开目录，支持搜索和章节预览</div><div>▪ 顶部工具栏 🔖 按钮打开书签面板</div><div>▪ 书签支持添加、编辑描述、点击跳转、单条删除</div><div>▪ 书签支持按添加时间/章节顺序排序</div><div>▪ 书签支持勾选全选后批量删除</div><div>▪ 右键菜单：复制、目录、书签、检索、打开书架、自动阅读</div><div>▪ ✍ 划线批注：汇总、跳转、导出 Markdown</div></div></div><div class="is-card"><div class="is-card-title">§palette 主题与设置</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 🌙/☀ 图标切换深浅主题</div><div>▪ 20种内置配色 + 自定义保存</div><div>▪ 4种主页布局可切换</div><div>▪ 自定义字体、字号、行距</div><div>▪ 设置页 ＋ 按钮添加自定义字体</div><div>▪ 支持导入/导出/随机配色</div><div>▪ 可设置主页/阅读背景图片</div><div>▪ 设置页可配朗读 Key 与每日目标</div></div></div><div class="is-card"><div class="is-card-title">§folder 支持格式</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ <b>TXT</b> — 纯文本（自动识别编码）</div><div>▪ <b>Markdown</b> — .md 文件（支持图片）</div><div>▪ <b>EPUB</b> — 电子书（支持内链封面）</div><div>▪ <b>MOBI</b> — Kindle 格式（自动解析）</div></div></div><div class="is-card"><div class="is-card-title">§lightbulb 小技巧</div><div style="font-size:13px;color:var(--fg);line-height:2.2;"><div>▪ 拖放文件到窗口快速导入书籍</div><div>▪ 标题栏拖拽移动窗口</div><div>▪ 右下角拖拽调整窗口大小</div><div>▪ 阅读进度自动保存恢复</div><div>▪ 代码块语法高亮与一键复制</div><div>▪ 右键菜单：重命名、查看详情</div><div>▪ 书架「全库」可跨书搜同一句话</div></div></div><div class="is-card"><div class="is-card-title">§user 作者</div><div id="guideAuthorCard" style="font-size:13px;color:var(--fg);line-height:2.2;"></div></div></div>';
 
 const _PARTIAL_NOTES = '<div style="padding:16px 20px;height:100%;display:flex;flex-direction:column;box-sizing:border-box;"><div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-shrink:0;flex-wrap:wrap;"><span style="font-size:16px;font-weight:700;color:var(--fg);letter-spacing:0.5px;">§note 便签</span><span id="noteCount" style="font-size:10px;color:var(--fg3);background:var(--card);padding:2px 8px;border-radius:10px;"></span><div style="flex:1;"></div><input id="noteSearchInput" type="text" placeholder="搜索便签..." onkeydown="searchNotesKeydown(event)" style="width:160px;padding:4px 10px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;" onfocus="this.style.borderColor=\'var(--accent)\'" onblur="this.style.borderColor=\'var(--card-border)\'"><button class="btn btn-ghost" onclick="searchNotes()" style="padding:4px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;"><span style="font-size:12px;line-height:1;">🔍</span><span>搜索</span></button><select id="noteGroupFilter" onchange="filterNotesByGroup()" style="padding:4px 8px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;"><option value="">全部分组</option></select><select id="noteSortBy" onchange="renderNotes()" style="padding:4px 8px;border-radius:6px;border:1px solid var(--card-border);background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;"><option value="updated">按更新时间</option><option value="created">按创建时间</option><option value="title">按标题</option></select><button class="btn btn-ghost" onclick="addSampleNote()" style="padding:4px 10px;font-size:11px;display:inline-flex;align-items:center;gap:4px;"><span style="font-size:12px;line-height:1;">📄</span><span>示例</span></button><button class="btn btn-accent" onclick="createNote()" style="padding:5px 14px;font-size:11px;border-radius:6px;display:inline-flex;align-items:center;gap:4px;"><span style="font-size:12px;line-height:1;">➕</span><span>新建</span></button></div><div style="font-size:10px;color:var(--fg3);margin-bottom:8px;opacity:0.7;flex-shrink:0;">§lightbulb 提示：单击打开便签，按住 Ctrl + 拖动可多选</div><div id="noteList" style="flex:1;overflow-y:auto;"></div></div>';
 
@@ -3148,7 +3147,6 @@ function renderPartials() {
     if (typeof initSearchPage === 'function') initSearchPage();
     if (typeof _injectTtsSettingsCard === 'function') _injectTtsSettingsCard();
     if (typeof _injectStorageCard === 'function') _injectStorageCard();
-    if (typeof _injectEdgeCard === 'function') _injectEdgeCard();
 }
 
 // ── 朗读设置（小米 MiMo TTS） ──
@@ -3422,92 +3420,6 @@ async function runStorageClean() {
         if (r.nothing) { showToast('没有需要清理的内容'); _loadStorageCard(); return; }
         _pollStorageProgress();
     } catch (e) { showToast('清理失败'); }
-}
-
-
-// ── 贴边隐藏 ──
-// 默认关闭。开关与延迟都给用户，避免「鼠标刚走窗口就没了」的焦虑；
-// 「试一下」带 3 秒自动恢复，防止把自己关在屏幕外找不回来。
-function _injectEdgeCard() {
-    const host = document.querySelector('#pageSettings .inline-settings');
-    if (!host || document.getElementById('edgeCard')) return;
-    const card = document.createElement('div');
-    card.className = 'is-card';
-    card.id = 'edgeCard';
-    card.innerHTML =
-        '<div class="is-card-title">🪟 贴边隐藏</div>' +
-        '<label style="display:flex;align-items:center;gap:7px;font-size:11px;color:var(--fg);cursor:pointer;">' +
-        '<input type="checkbox" id="edgeHideToggle" style="accent-color:var(--accent);margin:0;">' +
-        '<span>拖到屏幕左右边缘自动吸附，鼠标离开后缩回</span></label>' +
-        '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">' +
-        '<span style="font-size:10px;color:var(--fg3);">缩回延迟</span>' +
-        '<select id="edgeHideDelay" style="padding:3px 8px;border-radius:12px;border:1px solid var(--card-border);' +
-        'background:var(--input-bg);color:var(--fg);font-size:11px;outline:none;">' +
-        '<option value="600">0.6 秒</option><option value="1200">1.2 秒</option>' +
-        '<option value="2500">2.5 秒</option><option value="5000">5 秒</option></select>' +
-        '<button class="btn btn-ghost" id="edgeTestBtn" style="padding:3px 9px;font-size:11px;">试一下</button></div>' +
-        '<div id="edgeStatus" style="font-size:10px;color:var(--fg3);margin-top:6px;">未启用</div>' +
-        '<div style="font-size:10px;color:var(--fg3);line-height:1.7;margin-top:4px;">' +
-        '缩回后屏幕边缘留一条 8px 竖条，鼠标移上去立刻展开。拖动中不会触发，最大化时不参与。</div>';
-    host.appendChild(card);
-
-    card.querySelector('#edgeHideToggle').addEventListener('change', _saveEdgeSettings);
-    card.querySelector('#edgeHideDelay').addEventListener('change', _saveEdgeSettings);
-    card.querySelector('#edgeTestBtn').addEventListener('click', _testEdgeHide);
-}
-
-async function _loadEdgeCard() {
-    if (!api() || !document.getElementById('edgeCard')) return;
-    try {
-        const st = await api().get_edge_hide();
-        if (!st || !st.success) return;
-        const toggle = document.getElementById('edgeHideToggle');
-        const delay = document.getElementById('edgeHideDelay');
-        const status = document.getElementById('edgeStatus');
-        if (toggle) { toggle.checked = !!st.enabled; toggle.disabled = !st.available; }
-        if (delay) { delay.value = String(st.delay_ms || 1200); delay.disabled = !st.available; }
-        if (status) {
-            if (!st.available) {
-                status.textContent = '当前环境不支持（仅 Windows 可用）';
-            } else if (!st.enabled) {
-                status.textContent = '未启用';
-            } else {
-                status.textContent = '已启用' + (st.collapsed ? ' · 当前已缩回' : '') +
-                    (st.edge ? (' · 贴' + (st.edge === 'right' ? '右' : '左') + '边') : '');
-            }
-            status.style.color = st.enabled ? 'var(--success)' : 'var(--fg3)';
-        }
-    } catch (e) { /* 下次打开设置再试 */ }
-}
-
-async function _saveEdgeSettings() {
-    if (!api()) return;
-    const toggle = document.getElementById('edgeHideToggle');
-    const delay = document.getElementById('edgeHideDelay');
-    try {
-        const st = await api().set_edge_hide(!!(toggle && toggle.checked),
-                                            parseInt(delay ? delay.value : '1200', 10));
-        if (st && st.success) {
-            showToast(st.enabled ? '贴边隐藏已开启' : '贴边隐藏已关闭');
-            _loadEdgeCard();
-        } else {
-            showToast((st && st.error) || '设置失败');
-        }
-    } catch (e) { showToast('设置失败'); }
-}
-
-async function _testEdgeHide() {
-    if (!api()) return;
-    try {
-        // 先跑一次吸附判断：窗口没贴边就提示先拖过去，别让它「什么都没发生」
-        const st = await api().edge_hide_action('snap');
-        if (!st || !st.success) { showToast((st && st.error) || '当前不可用'); return; }
-        if (!st.edge) { showToast('先把窗口拖到屏幕左边缘或右边缘，再点这里'); return; }
-        if (!st.enabled) { showToast('先打开上面的开关'); return; }
-        showToast('2 秒后缩回，鼠标移到屏幕边缘即展开（5 秒后自动恢复）');
-        setTimeout(function () { api().edge_hide_action('collapse'); }, 2000);
-        setTimeout(function () { api().edge_hide_action('expand'); _loadEdgeCard(); }, 5000);
-    } catch (e) { showToast('测试失败'); }
 }
 
 // ── 新版本弹窗 ──

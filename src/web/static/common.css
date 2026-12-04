@@ -1028,15 +1028,3 @@ mark.search-hl { background: rgba(var(--accent-rgb,255,200,0),0.3); color: inher
     opacity: .22; transition: opacity .15s;
 }
 #mainResizeGrip:hover { opacity: .65; }
-
-/* 贴边缩回后只剩 8px，画成一条竖向把手——纯色残影会让人以为是渲染错误 */
-body.edge-collapsed { overflow: hidden; }
-body.edge-collapsed::after {
-    content: ''; position: fixed; top: 0; bottom: 0; width: 8px; z-index: 99999;
-    background: linear-gradient(180deg,
-        rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.55), rgba(var(--accent-rgb), 0.12));
-    box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.35);
-}
-/* 贴右边缩回时露出的是窗口左侧 8px，所以把手画在 left */
-body.edge-collapsed[data-edge="right"]::after { left: 0; }
-body.edge-collapsed[data-edge="left"]::after { right: 0; }

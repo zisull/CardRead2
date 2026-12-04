@@ -23,9 +23,6 @@ for item in api.get_storage_overview()['items']:
 window = webview.create_window('settings probe',
                               url=os.path.join(ROOT, 'src', 'web', 'static', 'nautical.html'),
                               js_api=api, width=1280, height=900)
-# 复刻 main.py 的时序：建窗后立刻初始化（此时还拿不到句柄，靠重试）
-api._window = window
-api._init_edge_hide(window)
 
 
 def after_start():
@@ -73,23 +70,6 @@ JSON.stringify({
 })()
 """)
     print('CARD:', out, flush=True)
-
-    edge = window.evaluate_js("""
-(function(){
-  var card = document.getElementById('edgeCard');
-  if (!card) return 'NO_EDGE_CARD';
-  var t = document.getElementById('edgeHideToggle');
-  var d = document.getElementById('edgeHideDelay');
-  return JSON.stringify({
-    exists: true,
-    toggleDisabled: t ? t.disabled : null,
-    checked: t ? t.checked : null,
-    delay: d ? d.value : null,
-    status: (document.getElementById('edgeStatus') || {}).textContent || ''
-  });
-})()
-""")
-    print('EDGE:', edge, flush=True)
 
     if '--clean' in sys.argv and ready:
         # 只勾章节解析缓存（可再生），验证 点击 → 后端 → 进度 整条链

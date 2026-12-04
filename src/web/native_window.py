@@ -18,7 +18,7 @@ import sys
 
 from loguru import logger
 
-# 和 edge_hide 同理：Linux 没有 ctypes.wintypes，Win32 调用只在 Windows 分支里用
+# Linux 没有 ctypes.wintypes，Win32 调用只在 Windows 分支里用
 if sys.platform == 'win32':
     from ctypes import wintypes
 
