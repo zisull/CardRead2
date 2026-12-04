@@ -6,7 +6,10 @@ pywebview>=6.0
 pythonnet>=3.0
 
 # 配置文件管理
-confull
+# confull >= 0.2.1：toml 改为模块顶层导入。0.2.0 及更早用 importlib 动态导入，
+# Nuitka 静态分析扫不到，打包版启动即 ImportError: No module named 'toml'
+confull>=0.2.1
+toml
 
 # 编码检测
 chardet

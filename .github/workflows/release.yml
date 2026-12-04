@@ -57,7 +57,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install nuitka ordered-set zstandard
-          pip install confull chardet loguru ebooklib beautifulsoup4 lxml mobi mistune pypinyin
+          pip install "confull>=0.2.1" chardet loguru ebooklib beautifulsoup4 lxml mobi mistune pypinyin
           if [ "$RUNNER_OS" = "Windows" ]; then
             pip install pythonnet pywebview
           elif [ "$RUNNER_OS" = "macOS" ]; then
@@ -80,6 +80,7 @@ jobs:
             --no-prefer-source-code `
             --include-package=src `
             --include-package=confull `
+            --include-module=toml `
             --include-package=chardet `
             --include-package=loguru `
             --include-package=ebooklib `
@@ -122,6 +123,7 @@ jobs:
             --no-prefer-source-code \
             --include-package=src \
             --include-package=confull \
+            --include-module=toml \
             --include-package=chardet \
             --include-package=loguru \
             --include-package=ebooklib \
@@ -159,6 +161,7 @@ jobs:
             --no-prefer-source-code \
             --include-package=src \
             --include-package=confull \
+            --include-module=toml \
             --include-package=chardet \
             --include-package=loguru \
             --include-package=ebooklib \

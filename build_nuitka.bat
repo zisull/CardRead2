@@ -55,6 +55,7 @@ python -m nuitka ^
     --no-prefer-source-code ^
     --include-package=src ^
     --include-package=confull ^
+    --include-module=toml ^
     --include-package=chardet ^
     --include-package=loguru ^
     --include-package=ebooklib ^
