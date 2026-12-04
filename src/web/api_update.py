@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -19,6 +20,9 @@ _CHECK_DELAY = 30.0              # 启动后多久做第一次静默检查（避
 _CHECK_INTERVAL = 24 * 3600.0    # 之后每隔多久复查一次
 _MIRROR_SETTING = 'update_mirrors'
 _SKIP_SETTING = 'update_skipped_version'
+# 「暂时忽略」到期时间（Unix 时间戳字符串）与对应的版本号；版本变了就立即重新提醒。
+_SNOOZE_UNTIL_SETTING = 'update_snooze_until'
+_SNOOZE_VERSION_SETTING = 'update_snooze_version'
 _DIRECT_TOKEN = 'direct'         # 配置里存不住空串，用字面量代表「GitHub 直连」
 
 
@@ -45,6 +49,7 @@ class UpdateMixin:
         self._updater: Optional[Updater] = None
         self._updater_lock = threading.Lock()
         self._update_timer: Optional[threading.Timer] = None
+        self._snooze_timer: Optional[threading.Timer] = None
 
     # ── 内部装配 ──
 
@@ -101,9 +106,9 @@ class UpdateMixin:
         if not window:
             return
         st = self._updater_obj().status()
-        # 用户选了「跳过此版本」就不再打扰：连徽标都不亮，仍可手动点版本号查看
+        # 永久跳过或「暂时忽略」期间都不打扰：连徽标都不亮，仍可手动点版本号查看
         if st['phase'] == 'available' and st['remote_version'] and \
-                self._skipped_version() == st['remote_version']:
+                self._is_suppressed(st['remote_version']):
             return
         # ensure_ascii 保持默认 True：非 ASCII 全转义后才是可拼进 JS 源码的安全字面量
         payload = json.dumps({'phase': st['phase'],
@@ -135,12 +140,34 @@ class UpdateMixin:
         st = self._updater_obj().status()
         st['notes'] = st.get('notes', '')
         remote = st.get('remote_version') or ''
-        st['skipped'] = bool(remote) and self._skipped_version() == remote
+        st['skipped'] = bool(remote) and self._is_suppressed(remote)
         return st
 
     def _skipped_version(self) -> str:
         raw = self._data_store.get_setting(_SKIP_SETTING, '')
         return raw.strip() if isinstance(raw, str) else ''
+
+    def _snoozed_version(self) -> str:
+        raw = self._data_store.get_setting(_SNOOZE_VERSION_SETTING, '')
+        return raw.strip() if isinstance(raw, str) else ''
+
+    def _is_snoozed(self, remote_version: Optional[str] = None) -> bool:
+        """暂时忽略是否仍然生效：未到期，且版本匹配（若记录了版本）"""
+        raw = self._data_store.get_setting(_SNOOZE_UNTIL_SETTING, '')
+        try:
+            until = float(raw)
+        except (TypeError, ValueError):
+            return False
+        if time.time() >= until:
+            return False
+        snoozed = self._snoozed_version()
+        remote = (remote_version or '').strip()
+        # 记录了版本但当前远端版本不同，说明出了新版，应当立即重新提醒
+        return not (snoozed and remote and snoozed != remote)
+
+    def _is_suppressed(self, remote_version: str) -> bool:
+        """永久跳过或暂时忽略命中其一即视为被抑制"""
+        return self._skipped_version() == remote_version or self._is_snoozed(remote_version)
 
     def skip_update_version(self, version: Optional[str] = None) -> Dict[str, Any]:
         """跳过某个版本：不再弹窗/亮徽标；传空值则取消跳过"""
@@ -148,6 +175,26 @@ class UpdateMixin:
         self._data_store.set_setting(_SKIP_SETTING, value)
         self._save_immediate()
         return {'success': True, 'skipped_version': value}
+
+    def snooze_update(self, version: Optional[str] = None, days: float = 3) -> Dict[str, Any]:
+        """暂时忽略某版本若干天：到期后主动提醒一次，也可由下一次自动检查重新推送"""
+        value = (version or '').strip()
+        until = time.time() + float(days) * 86400.0
+        self._data_store.set_setting(_SNOOZE_UNTIL_SETTING, str(until))
+        self._data_store.set_setting(_SNOOZE_VERSION_SETTING, value)
+        self._save_immediate()
+        self._schedule_snooze_wakeup(until)
+        return {'success': True, 'until': until}
+
+    def _schedule_snooze_wakeup(self, until: float) -> None:
+        """到期时主动推一次状态；新的 snooze 会取消旧的定时器"""
+        with self._updater_lock:
+            if self._snooze_timer:
+                self._snooze_timer.cancel()
+            delay = max(0.0, until - time.time())
+            self._snooze_timer = threading.Timer(delay, self._notify_update_status)
+            self._snooze_timer.daemon = True
+            self._snooze_timer.start()
 
     def check_for_updates(self) -> Dict[str, Any]:
         return self._updater_obj().check_async()

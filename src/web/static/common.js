@@ -3511,10 +3511,9 @@ async function _testEdgeHide() {
 }
 
 // ── 新版本弹窗 ──
-// 徽标容易被忽略，发现新版时主动弹一次；同一版本只弹一次（记在 localStorage），
-// 用户选「跳过此版本」后后端也不再推送，连徽标都不亮。
+// 发现新版时主动弹一次；同一版本在当前会话内只弹一次（内存变量），
+// 用户选「暂时忽略」后清掉这个记号，后端静默若干天并到期主动推送时会再次弹窗。
 let _upPromptedVersion = '';
-try { _upPromptedVersion = localStorage.getItem('cardread_update_prompted') || ''; } catch (e) { _upPromptedVersion = ''; }
 
 function _upEnsurePrompt() {
     let box = document.getElementById('upModal');
@@ -3529,22 +3528,20 @@ function _upEnsurePrompt() {
         '<div class="up-modal-version" id="upModalVersion"></div>' +
         '<div class="up-modal-notes" id="upModalNotes"></div>' +
         '<div class="up-modal-actions">' +
-        '<button class="up-modal-btn ghost" id="upModalSkip">跳过此版本</button>' +
+        '<button class="up-modal-btn ghost" id="upModalSnooze">暂时忽略</button>' +
         '<span class="up-modal-spacer"></span>' +
-        '<button class="up-modal-btn ghost" id="upModalLater">稍后</button>' +
-        '<button class="up-modal-btn primary" id="upModalNow">立即更新</button>' +
+        '<button class="up-modal-btn primary" id="upModalNow">进行更新</button>' +
         '</div></div>';
     document.body.appendChild(box);
     box.addEventListener('click', function(e) { if (e.target === box) _upClosePrompt(); });
     document.getElementById('upModalClose').addEventListener('click', _upClosePrompt);
-    document.getElementById('upModalLater').addEventListener('click', _upClosePrompt);
-    document.getElementById('upModalSkip').addEventListener('click', function() {
+    document.getElementById('upModalSnooze').addEventListener('click', function() {
         const version = document.getElementById('upModalVersion').dataset.version || '';
+        // 清掉会话内的已弹记号，等后端忽略到期重新推送时才能再次弹窗
+        _upPromptedVersion = '';
         _upClosePrompt();
-        api().skip_update_version(version).then(function() {
-            showToast('已跳过 ' + version + '，可在版本号菜单里手动检查');
-            const badge = document.getElementById('updateBadge');
-            if (badge) badge.classList.add('hidden');
+        api().snooze_update(version, 3).then(function() {
+            showToast('已忽略，3 天后再提醒');
         }).catch(function() { showToast('操作失败'); });
     });
     document.getElementById('upModalNow').addEventListener('click', function() {
@@ -3565,7 +3562,6 @@ function _upMaybePrompt(st) {
     if (_upPanelOpen) return;
     if (_upPromptedVersion === st.remote_version) return;
     _upPromptedVersion = st.remote_version;
-    try { localStorage.setItem('cardread_update_prompted', _upPromptedVersion); } catch (e) {}
     const box = _upEnsurePrompt();
     const versionEl = document.getElementById('upModalVersion');
     versionEl.textContent = (st.local_version || '') + '  →  ' + st.remote_version;

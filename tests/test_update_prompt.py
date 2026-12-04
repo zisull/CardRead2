@@ -1,12 +1,13 @@
-"""更新提示与「跳过此版本」测试
+"""更新提示、跳过此版本与暂时忽略测试
 
 用户跳过某个版本后，后端不应再推送 available（否则每次启动都弹窗/亮徽标），
-但手动检查仍要能看到真实状态。
+但手动检查仍要能看到真实状态。「暂时忽略」按版本静默若干天，到期后恢复推送。
 """
 import json
 import os
 import re
 import tempfile
+import time
 
 import pytest
 
@@ -38,12 +39,17 @@ class _Api(UpdateMixin):
                                              'error': '', 'progress': 0})
         self._window = _Window()
         self.saved = 0
+        self.snooze_calls = []
 
     def _updater_obj(self):
         return self._fake
 
     def _save_immediate(self):
         self.saved += 1
+
+    def _schedule_snooze_wakeup(self, until):
+        # 测试里不真的起定时器，只记录调度调用
+        self.snooze_calls.append(until)
 
 
 @pytest.fixture
@@ -90,3 +96,41 @@ def test_clear_skip(api):
     api.skip_update_version('0.0.6')
     api.skip_update_version('')
     assert api.get_update_status()['skipped'] is False
+
+
+def test_snooze_marks_skipped(api):
+    result = api.snooze_update('0.0.6', days=3)
+    assert result['success'] is True
+    assert result['until'] > time.time()
+    assert api.get_update_status()['skipped'] is True
+    assert api.saved == 1
+    assert api.snooze_calls == [result['until']]
+
+
+def test_snooze_is_per_version(api):
+    api.snooze_update('0.0.6', days=3)
+    api._fake._status['remote_version'] = '0.0.7'
+    assert api.get_update_status()['skipped'] is False
+
+
+def test_snooze_without_version_covers_all(api):
+    api.snooze_update(None, days=3)
+    api._fake._status['remote_version'] = '0.0.7'
+    assert api.get_update_status()['skipped'] is True
+
+
+def test_snooze_expires(api):
+    api.snooze_update('0.0.6', days=-1)
+    assert api.get_update_status()['skipped'] is False
+
+
+def test_notify_suppressed_when_snoozed(api):
+    api.snooze_update('0.0.6', days=3)
+    api._notify_update_status()
+    assert api._window.calls == []
+
+
+def test_notify_resumes_after_snooze_expiry(api):
+    api.snooze_update('0.0.6', days=-1)
+    api._notify_update_status()
+    assert len(api._window.calls) == 1

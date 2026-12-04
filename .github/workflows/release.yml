@@ -263,3 +263,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false
 
+      # 只保留最新一个 Release 的产物：旧版留在 GitHub 上只会让人下错包，
+      # 更新器只读 releases/latest/download/latest.json，不依赖旧产物。
+      # 直接调 API 删 Release（连资产一起），但不动 git tag —— 历史仍可追溯。
+      # 放在 Publish 之后：编译/发布失败时不会误删还能用的旧版。
+      - name: Keep only the latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq ".[] | select(.draft == false and .tag_name != \"$GITHUB_REF_NAME\") | .id" \
+            | while read -r id; do
+                [ -n "$id" ] || continue
+                echo "删除旧 Release #$id"
+                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/$id"
+              done
+          echo "已保留 Release: $GITHUB_REF_NAME（git tag 全部保留）"
+
