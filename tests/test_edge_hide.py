@@ -242,3 +242,53 @@ class TestMultiMonitor:
         assert ctl.collapsed is False
         # 回到第一块屏的展开位置 300；若误用第二块屏会算成 2000-700=1300
         assert probe.rect()[0] == 300
+
+
+class TestMultiWindowControllers:
+    """EdgeMixin 要给主窗口 + 每个阅读窗口各挂一份状态机"""
+
+    class _FakeWindow:
+        def __init__(self, tag):
+            self.tag = tag
+
+    def _mixin(self):
+        from src.web.api_edge import EdgeMixin
+        obj = type('M', (EdgeMixin,), {})()
+        obj._data_store = type('DS', (), {
+            'get_setting': lambda self, k, d=None: d,
+            'set_setting': lambda self, k, v: None,
+        })()
+        obj._save_immediate = lambda: None
+        obj._window = self._FakeWindow('main')
+        return obj
+
+    def test_two_windows_have_separate_controllers(self):
+        obj = self._mixin()
+        w1 = self._FakeWindow('main')
+        w2 = self._FakeWindow('reader')
+        obj._window = w1
+        obj._start_edge_controller(w1, FakeProbe((0, 0, 500, 400), (250, 200)))
+        obj._start_edge_controller(w2, FakeProbe((0, 0, 300, 400), (150, 200)))
+        assert len(obj._edge_controllers()) == 2
+        assert obj._edge_controller_ref() is obj._edge_controllers()[id(w1)][1]
+
+    def test_set_edge_hide_applies_to_all_windows(self):
+        obj = self._mixin()
+        w1, w2 = self._FakeWindow('main'), self._FakeWindow('reader')
+        obj._window = w1
+        obj._start_edge_controller(w1, FakeProbe((0, 0, 500, 400), (250, 200)))
+        obj._start_edge_controller(w2, FakeProbe((0, 0, 300, 400), (150, 200)))
+        obj.set_edge_hide(True, 2500)
+        for _, ctl in obj._edge_controllers().values():
+            assert ctl.enabled is True
+            assert ctl.delay_ms == 2500
+
+    def test_stop_removes_only_that_window(self):
+        obj = self._mixin()
+        w1, w2 = self._FakeWindow('main'), self._FakeWindow('reader')
+        obj._window = w1
+        obj._start_edge_controller(w1, FakeProbe((0, 0, 500, 400), (250, 200)))
+        obj._start_edge_controller(w2, FakeProbe((0, 0, 300, 400), (150, 200)))
+        obj._stop_edge_hide(w2)
+        assert len(obj._edge_controllers()) == 1
+        assert id(w1) in obj._edge_controllers()

@@ -235,7 +235,9 @@ class WindowsMixin:
         try:
             with self._windows_lock:
                 if book_name in self._reader_windows:
-                    self._reader_windows[book_name].destroy()
+                    win = self._reader_windows[book_name]
+                    self._stop_edge_hide(win)
+                    win.destroy()
                     del self._reader_windows[book_name]
             try:
                 self.close_book(book_name)

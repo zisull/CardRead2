@@ -161,6 +161,8 @@ class ReaderMixin:
             with self._windows_lock:
                 self._reader_windows[book_name] = reader_window
             enable_native_context_menu(reader_window)
+            # 阅读窗口是独立顶层窗口，也要能贴边（读书时拖的是它）
+            self._init_edge_hide(reader_window)
             return True
         except Exception as e:
             logger.error(f"打开阅读窗口失败: {e}")
@@ -533,6 +535,8 @@ class ReaderMixin:
         try:
             with self._windows_lock:
                 for name, w in list(self._reader_windows.items()):
+                    with suppress(Exception):
+                        self._stop_edge_hide(w)
                     with suppress(Exception):
                         w.destroy()
                 self._reader_windows.clear()

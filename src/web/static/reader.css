@@ -738,3 +738,14 @@
             border-radius: 4px;
             transition: background 0.2s ease;
         }
+
+/* 贴边缩回：阅读窗口不引 common.css，把手样式在这里单列一份 */
+body.edge-collapsed { overflow: hidden; }
+body.edge-collapsed::after {
+    content: ''; position: fixed; top: 0; bottom: 0; width: 8px; z-index: 99999;
+    background: linear-gradient(180deg,
+        rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.55), rgba(var(--accent-rgb), 0.12));
+    box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.35);
+}
+body.edge-collapsed[data-edge="right"]::after { left: 0; }
+body.edge-collapsed[data-edge="left"]::after { right: 0; }
