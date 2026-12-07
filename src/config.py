@@ -8,7 +8,7 @@ from typing import Dict, Any
 APP_NAME = "Cardread Pro"
 APP_DISPLAY_NAME = "Cardread Pro"
 APP_AUTHOR = "zisull"
-APP_VERSION = "0.0.7"
+APP_VERSION = "0.0.8"
 COPYRIGHT = "zisull@qq.com"
 
 # 作者信息（说明页"作者"卡片内容，完全自定义）
@@ -75,6 +75,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     'page_turn_mode': 'none',
     'page_turn_speed': 200,
     'nav_auto_hide': False,
+    'edge_hide_enabled': True,
+    'boss_key_enabled': True,
+    'boss_hotkey': 'F11',
     'background_image_opacity': 0.3,
     'background_image_scale_mode': 'cover',
     'reading_mode': 'scroll',

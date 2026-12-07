@@ -544,6 +544,7 @@ function navTo(page) {
         if (page === 'settings') {
             if (typeof _loadTtsCardValues === 'function') _loadTtsCardValues();
             if (typeof _loadStorageCard === 'function') _loadStorageCard();
+            if (typeof _loadWindowCard === 'function') _loadWindowCard();
             renderThemeGrid();
             renderLayoutSelector();
             if (typeof loadFontList === 'function') loadFontList();
@@ -2587,6 +2588,7 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
     let dragging = false, lastX = 0, lastY = 0;
     let _dragRAF = null, dx = 0, dy = 0;
     let nativeDrag = false;
+    let nativeDragDone = true;
 
     try {
         if (api() && api().native_window_support) {
@@ -2611,7 +2613,12 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
             });
         }
     });
-    document.addEventListener('mouseup', () => { dragging = false; });
+    document.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        try { api().finish_main_window_drag().catch(function () {}); } catch (e) {}
+        try { api().save_main_window_geometry().catch(function () {}); } catch (e) {}
+    });
 
     titleBar.addEventListener('mousedown', function (e) {
         if (e.target.closest('.win-btn') || e.target.closest('input')) return;
@@ -2619,9 +2626,13 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
 
         const sx = e.screenX, sy = e.screenY;
         let origin = null;
+        nativeDragDone = false;
         try {
             api().get_main_window_position().then(function (p) { origin = p; }).catch(function () {});
-            api().start_window_drag();
+            api().start_window_drag().then(function (ok) {
+                nativeDragDone = true;
+                if (ok) { try { api().save_main_window_geometry().catch(function () {}); } catch (e2) {} }
+            }).catch(function () { nativeDragDone = true; });
         } catch (err) {
             nativeDrag = false;
             beginJsDrag(sx, sy);
@@ -2629,7 +2640,7 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
         }
         // 系统若没接管，窗口位置不会变：这时接管回来，别让用户以为卡死
         setTimeout(function () {
-            if (!_gestureActive) return;
+            if (!_gestureActive || !nativeDragDone) return;
             api().get_main_window_position().then(function (pos) {
                 if (!origin || !pos) return;
                 if (Math.abs(pos.x - origin.x) + Math.abs(pos.y - origin.y) < 3) {
@@ -2650,6 +2661,7 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
     document.body.appendChild(grip);
 
     let nativeResize = false;
+    let nativeResizeDone = true;
     try {
         if (api() && api().native_window_support) {
             api().native_window_support().then(function (s) {
@@ -2681,9 +2693,11 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
         resizing = false;
         document.removeEventListener('mousemove', onMove);
         document.removeEventListener('mouseup', onUp);
+        try { api().finish_main_window_drag().catch(function () {}); } catch (e) {}
         try { api().get_main_window_size().then(function (s) {
             if (s && s.width) api().save_main_window_size(s.width, s.height);
         }); } catch (e) {}
+        try { api().save_main_window_geometry().catch(function () {}); } catch (e) {}
     }
 
     grip.addEventListener('mousedown', function (e) {
@@ -2700,22 +2714,25 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
         }
 
         let origin = null;
+        nativeResizeDone = false;
         try {
             api().get_main_window_size().then(function (s) { origin = s; }).catch(function () {});
             api().start_window_resize('bottom-right').then(function (ok) {
+                nativeResizeDone = true;
                 if (ok) {
                     try { api().get_main_window_size().then(function (s) {
                         if (s && s.width) api().save_main_window_size(s.width, s.height);
                     }); } catch (err) {}
+                    try { api().save_main_window_geometry().catch(function () {}); } catch (err) {}
                 } else {
                     nativeResize = false;
                 }
-            }).catch(function () { nativeResize = false; });
-        } catch (err) { nativeResize = false; }
+            }).catch(function () { nativeResizeDone = true; nativeResize = false; });
+        } catch (err) { nativeResize = false; nativeResizeDone = true; }
 
         // 同样加个兜底：系统没接管就自己算
         setTimeout(function () {
-            if (!_gestureActive || resizing) return;
+            if (!_gestureActive || resizing || !nativeResizeDone) return;
             api().get_main_window_size().then(function (now) {
                 if (!origin || !now) return;
                 if (now.width === origin.width && now.height === origin.height) {
@@ -3147,6 +3164,7 @@ function renderPartials() {
     if (typeof initSearchPage === 'function') initSearchPage();
     if (typeof _injectTtsSettingsCard === 'function') _injectTtsSettingsCard();
     if (typeof _injectStorageCard === 'function') _injectStorageCard();
+    if (typeof _injectWindowCard === 'function') _injectWindowCard();
 }
 
 // ── 朗读设置（小米 MiMo TTS） ──
@@ -3284,6 +3302,198 @@ function _fmtBytes(n) {
     if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
     if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
     return n + ' B';
+}
+
+function _injectWindowCard() {
+    const host = document.querySelector('#pageSettings .inline-settings');
+    if (!host || document.getElementById('windowCard')) return;
+    const card = document.createElement('div');
+    card.className = 'is-card';
+    card.id = 'windowCard';
+    card.innerHTML =
+        '<div class="is-card-title">🪟 窗口行为</div>' +
+        '<div style="display:flex;flex-direction:column;gap:10px;">' +
+        '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:11px;color:var(--fg);">' +
+        '<input type="checkbox" id="setEdgeHide" style="margin-top:2px;cursor:pointer;flex-shrink:0;">' +
+        '<span>贴边自动隐藏<br><span style="color:var(--fg3);font-size:10px;">' +
+        '把窗口拖到屏幕左 / 右 / 上边缘，鼠标移开后自动收起；移到边缘条自动展开。</span></span>' +
+        '</label>' +
+        '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:11px;color:var(--fg);">' +
+        '<input type="checkbox" id="setBossKey" style="margin-top:2px;cursor:pointer;flex-shrink:0;">' +
+        '<span>老板键<br><span style="color:var(--fg3);font-size:10px;">' +
+        '全局快捷键，一键隐藏 / 恢复书架、阅读窗和便签窗。</span></span>' +
+        '</label>' +
+        '<div style="display:flex;align-items:center;gap:8px;padding-left:20px;">' +
+        '<span style="font-size:10px;color:var(--fg3);">快捷键</span>' +
+        '<button type="button" id="bossHotkeyBtn" style="min-width:72px;padding:4px 10px;border-radius:6px;' +
+        'border:1px solid var(--border);background:var(--bg2);color:var(--fg);font-family:inherit;font-size:11px;' +
+        'cursor:pointer;transition:border-color .15s,color .15s;">F11</button>' +
+        '<span id="bossHotkeyHint" style="font-size:10px;color:var(--fg3);">点击后按下新组合键</span>' +
+        '</div>' +
+        '</div>';
+    host.appendChild(card);
+    const edge = card.querySelector('#setEdgeHide');
+    const boss = card.querySelector('#setBossKey');
+    const hotkeyBtn = card.querySelector('#bossHotkeyBtn');
+    const hotkeyHint = card.querySelector('#bossHotkeyHint');
+
+    function save() {
+        if (!api()) return;
+        settings.edge_hide_enabled = !!edge.checked;
+        settings.boss_key_enabled = !!boss.checked;
+        api().update_settings({
+            edge_hide_enabled: settings.edge_hide_enabled,
+            boss_key_enabled: settings.boss_key_enabled
+        }).catch(function () {});
+    }
+    edge.addEventListener('change', save);
+    boss.addEventListener('change', save);
+
+    // ── 快捷键录制 ──
+    let capturing = false;
+    let currentHotkey = 'F11';
+    let captureTimer = null;
+    let outsideHandler = null;
+
+    function defaultHint() { return '点击后按下新组合键'; }
+
+    function resetHintLater(text, ms) {
+        setTimeout(function () {
+            if (!capturing && hotkeyHint.textContent === text) hotkeyHint.textContent = defaultHint();
+        }, ms);
+    }
+
+    function hotkeyKeyName(e) {
+        const code = e.code || '';
+        if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+        if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+        if (/^Numpad[0-9]$/.test(code)) return 'Num' + code.slice(6);
+        if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+        const map = {
+            Space: 'Space', Tab: 'Tab', Enter: 'Enter', Backspace: 'Backspace',
+            Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End',
+            PageUp: 'PageUp', PageDown: 'PageDown',
+            ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
+            Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+            Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`',
+            Comma: ',', Period: '.', Slash: '/'
+        };
+        return map[code] || '';
+    }
+
+    function buildCombo(e) {
+        const name = hotkeyKeyName(e);
+        if (!name) return '';
+        const isFn = /^F([1-9]|1[0-9]|2[0-4])$/.test(name);
+        if (!isFn && !(e.ctrlKey || e.altKey || e.metaKey)) {
+            hotkeyHint.textContent = '字母/数字需要配合 Ctrl / Alt / Win（F1-F24 可单独使用）';
+            return '';
+        }
+        const parts = [];
+        if (e.ctrlKey) parts.push('Ctrl');
+        if (e.altKey) parts.push('Alt');
+        if (e.shiftKey) parts.push('Shift');
+        if (e.metaKey) parts.push('Win');
+        parts.push(name);
+        return parts.join('+');
+    }
+
+    function stopCapture() {
+        capturing = false;
+        document.removeEventListener('keydown', onKeyDown, true);
+        if (outsideHandler) {
+            document.removeEventListener('mousedown', outsideHandler, true);
+            outsideHandler = null;
+        }
+        clearTimeout(captureTimer);
+        hotkeyBtn.classList.remove('capturing');
+        hotkeyBtn.style.borderColor = 'var(--border)';
+        hotkeyBtn.style.color = 'var(--fg)';
+        hotkeyBtn.disabled = false;
+        hotkeyBtn.textContent = currentHotkey;
+        try { api().end_boss_hotkey_capture().catch(function () {}); } catch (e) {}
+    }
+
+    function cancelCapture() {
+        stopCapture();
+        hotkeyHint.textContent = defaultHint();
+    }
+
+    async function applyCombo(combo) {
+        hotkeyHint.textContent = '正在注册…';
+        hotkeyBtn.disabled = true;
+        let res = null;
+        try {
+            res = await api().set_boss_hotkey(combo);
+        } catch (e) {
+            res = { ok: false, error: String(e) };
+        }
+        if (res && res.ok) {
+            currentHotkey = res.hotkey || combo;
+            settings.boss_hotkey = currentHotkey;
+        }
+        stopCapture();
+        if (res && res.ok) {
+            hotkeyHint.textContent = '已更新为 ' + currentHotkey;
+        } else {
+            hotkeyHint.textContent = (res && res.error) || '设置失败，请换一个组合';
+        }
+        resetHintLater(hotkeyHint.textContent, 2600);
+    }
+
+    function onKeyDown(e) {
+        if (!capturing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') { cancelCapture(); return; }
+        if (e.repeat) return;
+        const combo = buildCombo(e);
+        if (!combo) return;
+        applyCombo(combo);
+    }
+
+    hotkeyBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (capturing) { cancelCapture(); return; }
+        currentHotkey = (typeof settings !== 'undefined' && settings.boss_hotkey) || hotkeyBtn.textContent || 'F11';
+        capturing = true;
+        hotkeyBtn.textContent = '请按快捷键…';
+        hotkeyBtn.style.borderColor = 'var(--accent)';
+        hotkeyBtn.style.color = 'var(--accent)';
+        hotkeyHint.textContent = 'Esc 取消；字母/数字需组合 Ctrl / Alt / Win';
+        try { api().begin_boss_hotkey_capture().catch(function () {}); } catch (e2) {}
+        document.addEventListener('keydown', onKeyDown, true);
+        captureTimer = setTimeout(function () {
+            if (capturing) cancelCapture();
+        }, 15000);
+        outsideHandler = function (ev) {
+            if (ev.target !== hotkeyBtn) cancelCapture();
+        };
+        setTimeout(function () {
+            if (capturing) document.addEventListener('mousedown', outsideHandler, true);
+        }, 0);
+    });
+
+    // 供 _loadWindowCard 同步展示
+    card._setHotkeyValue = function (value) {
+        currentHotkey = value || 'F11';
+        if (!capturing) hotkeyBtn.textContent = currentHotkey;
+    };
+}
+
+async function _loadWindowCard() {
+    if (!api()) return;
+    const edge = document.getElementById('setEdgeHide');
+    const boss = document.getElementById('setBossKey');
+    if (!edge && !boss) return;
+    try {
+        const s = await api().get_settings();
+        if (edge) edge.checked = s.edge_hide_enabled !== false;
+        if (boss) boss.checked = s.boss_key_enabled !== false;
+        settings.boss_hotkey = s.boss_hotkey || 'F11';
+        const card = document.getElementById('windowCard');
+        if (card && card._setHotkeyValue) card._setHotkeyValue(settings.boss_hotkey);
+    } catch (e) { /* 下次打开设置再试 */ }
 }
 
 function _injectStorageCard() {

@@ -8,6 +8,9 @@
         let savedPosition = 0;
         let readerSettings = {};
         let isDragging = false;
+        let _gestureActive = false;
+        document.addEventListener('mousedown', function () { _gestureActive = true; }, true);
+        document.addEventListener('mouseup', function () { _gestureActive = false; }, true);
         let shortcutSettings = { scroll_up: 'ArrowUp', scroll_down: 'ArrowDown', scroll_lines: 5, prev_chapter: '', next_chapter: '' };
         let loadedStart = 0;
         let loadedEnd = 0;
@@ -1332,13 +1335,54 @@
             const titleBar = document.getElementById('titleBar');
             let dragging = false, lastX = 0, lastY = 0;
             let _dragThrottle = null, dx = 0, dy = 0;
-            titleBar.addEventListener('mousedown', e => {
-                if (e.target.closest('.win-btn')) return;
+            let nativeDrag = false;
+            let nativeDragDone = true;
+
+            try {
+                api().reader_native_window_support(bookName).then(function (s) {
+                    nativeDrag = !!(s && s.drag);
+                }).catch(function () { nativeDrag = false; });
+            } catch (e) { nativeDrag = false; }
+
+            function beginJsDrag(x, y) {
                 dragging = true; isDragging = true;
-                lastX = e.screenX; lastY = e.screenY;
-                dx = 0; dy = 0;
+                lastX = x; lastY = y; dx = 0; dy = 0;
+            }
+
+            titleBar.addEventListener('mousedown', function (e) {
+                if (e.target.closest('.win-btn')) return;
                 e.preventDefault();
+                isDragging = true;
+                if (!nativeDrag) { beginJsDrag(e.screenX, e.screenY); return; }
+
+                const sx = e.screenX, sy = e.screenY;
+                let origin = null;
+                nativeDragDone = false;
+                try {
+                    api().get_reader_window_geometry(bookName).then(function (g) { origin = g; }).catch(function () {});
+                    api().start_reader_window_drag(bookName).then(function (ok) {
+                        nativeDragDone = true;
+                        isDragging = false;
+                        if (ok) { try { api().save_reader_window_geometry(bookName).catch(function () {}); } catch (e2) {} }
+                    }).catch(function () { nativeDragDone = true; isDragging = false; });
+                } catch (err) {
+                    nativeDrag = false;
+                    beginJsDrag(sx, sy);
+                    return;
+                }
+                // 系统没接管时退回逐帧移动
+                setTimeout(function () {
+                    if (!_gestureActive || dragging || !nativeDragDone) return;
+                    api().get_reader_window_geometry(bookName).then(function (pos) {
+                        if (!origin || !pos) return;
+                        if (Math.abs(pos.x - origin.x) + Math.abs(pos.y - origin.y) < 3) {
+                            nativeDrag = false;
+                            beginJsDrag(sx, sy);
+                        }
+                    }).catch(function () {});
+                }, 350);
             });
+
             document.addEventListener('mousemove', e => {
                 if (!dragging) return;
                 dx += e.screenX - lastX; dy += e.screenY - lastY;
@@ -1355,8 +1399,12 @@
                 if (dragging) {
                     dragging = false;
                     isDragging = false;
-                    if (bookName) api().save_reader_window_geometry(bookName).catch(() => {});
+                    if (bookName) {
+                        api().finish_reader_window_drag(bookName).catch(function () {});
+                        api().save_reader_window_geometry(bookName).catch(function () {});
+                    }
                 }
+                isDragging = false;
             });
         }
 
@@ -1364,13 +1412,59 @@
             const handle = document.getElementById('resizeHandle');
             let resizing = false, startX = 0, startY = 0, startW = 0, startH = 0;
             let _resizeThrottle = null;
-            handle.addEventListener('mousedown', async e => {
-                e.preventDefault(); e.stopPropagation();
+            let nativeResize = false;
+            let nativeResizeDone = true;
+
+            try {
+                api().reader_native_window_support(bookName).then(function (s) {
+                    nativeResize = !!(s && s.resize);
+                }).catch(function () { nativeResize = false; });
+            } catch (e) { nativeResize = false; }
+
+            function beginJsResize(size, sx, sy) {
                 resizing = true; isResizing = true;
-                startX = e.screenX; startY = e.screenY;
-                const size = await api().get_reader_window_size(bookName);
-                startW = size.width; startH = size.height;
+                startX = sx; startY = sy;
+                startW = (size && size.width) || 500;
+                startH = (size && size.height) || 800;
+            }
+
+            handle.addEventListener('mousedown', async function (e) {
+                e.preventDefault(); e.stopPropagation();
+                isResizing = true;
+                const sx = e.screenX, sy = e.screenY;
+                if (!nativeResize) {
+                    const size = await api().get_reader_window_size(bookName);
+                    beginJsResize(size, sx, sy);
+                    return;
+                }
+                let origin = null;
+                nativeResizeDone = false;
+                try {
+                    origin = await api().get_reader_window_size(bookName);
+                    api().start_reader_window_resize(bookName).then(function (ok) {
+                        nativeResizeDone = true;
+                        isResizing = false;
+                        if (ok) { try { api().save_reader_window_geometry(bookName).catch(function () {}); } catch (e2) {} }
+                    }).catch(function () { nativeResizeDone = true; isResizing = false; });
+                } catch (err) {
+                    nativeResize = false;
+                    nativeResizeDone = true;
+                    const size = await api().get_reader_window_size(bookName);
+                    beginJsResize(size, sx, sy);
+                    return;
+                }
+                setTimeout(function () {
+                    if (!_gestureActive || resizing || !nativeResizeDone) return;
+                    api().get_reader_window_size(bookName).then(function (now) {
+                        if (!origin || !now) return;
+                        if (now.width === origin.width && now.height === origin.height) {
+                            nativeResize = false;
+                            beginJsResize(now, sx, sy);
+                        }
+                    }).catch(function () {});
+                }, 350);
             });
+
             document.addEventListener('mousemove', e => {
                 if (!resizing) return;
                 const w = Math.max(300, startW + (e.screenX - startX));
@@ -1384,8 +1478,12 @@
                 if (resizing) {
                     resizing = false;
                     isResizing = false;
-                    if (bookName) api().save_reader_window_geometry(bookName).catch(() => {});
+                    if (bookName) {
+                        api().finish_reader_window_drag(bookName).catch(function () {});
+                        api().save_reader_window_geometry(bookName).catch(function () {});
+                    }
                 }
+                isResizing = false;
             });
         }
 

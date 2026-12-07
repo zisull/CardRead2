@@ -15,6 +15,8 @@ frameless 窗口没有标题栏和边框，pywebview 只能靠前端每帧调
 """
 import ctypes
 import sys
+import threading
+import time
 
 from loguru import logger
 
@@ -81,13 +83,61 @@ def _nclbuttondown(window, hit_name: str) -> bool:
 
 
 def start_drag(window) -> bool:
-    """让系统接管标题栏拖动（阻塞到用户松手）"""
-    return _nclbuttondown(window, 'caption')
+    """让系统接管标题栏拖动（阻塞到用户松手）
+
+    系统拖动本身不限制窗口跑出屏幕，所以拖动期间起一个轻量看门线程：
+    只有窗口越界时才修正位置，正常拖动完全不受影响，手感仍是系统级跟手。
+    """
+    hwnd = window_handle(window)
+    if sys.platform != 'win32' or not hwnd:
+        return False
+    stop = threading.Event()
+    watcher = threading.Thread(
+        target=_clamp_while_dragging, args=(hwnd, stop), name='drag-clamp', daemon=True
+    )
+    watcher.start()
+    try:
+        return _nclbuttondown(window, 'caption')
+    finally:
+        stop.set()
+
+
+def _clamp_while_dragging(hwnd: int, stop: threading.Event) -> None:
+    from src.web import window_bounds
+    while not stop.wait(0.008):
+        try:
+            window_bounds.clamp_window(hwnd, fit_size=False)
+        except Exception:
+            pass
 
 
 def start_resize(window, edge: str = 'bottom-right') -> bool:
     """让系统接管边框缩放（阻塞到用户松手）"""
     return _nclbuttondown(window, edge if edge in HIT_CODES else 'bottom-right')
+
+
+def clamp_when_ready(window) -> None:
+    """窗口句柄就绪后夹回当前显示器工作区（后台执行，不阻塞创建流程）。
+
+    恢复上次保存的窗口几何时，如果原显示器已拔掉，窗口可能落在屏幕外，
+    这里在窗口创建后尽快拉回可见区域；比窗口还大的尺寸会一并压到工作区。
+    """
+    if window is None or sys.platform != 'win32':
+        return
+    from src.web import window_bounds
+
+    def _run():
+        for _ in range(60):
+            hwnd = window_handle(window)
+            if hwnd:
+                try:
+                    window_bounds.clamp_window(hwnd, fit_size=True)
+                except Exception:
+                    pass
+                return
+            time.sleep(0.05)
+
+    threading.Thread(target=_run, name='clamp-ready', daemon=True).start()
 
 
 def support(window) -> dict:

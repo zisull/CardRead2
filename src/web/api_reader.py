@@ -161,6 +161,9 @@ class ReaderMixin:
             with self._windows_lock:
                 self._reader_windows[book_name] = reader_window
             enable_native_context_menu(reader_window)
+            # 上次保存的位置可能落在已拔掉的显示器上，就绪后拉回可见区域
+            from src.web.native_window import clamp_when_ready
+            clamp_when_ready(reader_window)
             return True
         except Exception as e:
             logger.error(f"打开阅读窗口失败: {e}")

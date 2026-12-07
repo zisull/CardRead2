@@ -291,7 +291,8 @@ def main():
     
     # 上次调整过的窗口尺寸沿用，避免每次启动都回到 1200×800
     win_size = api.get_saved_main_window_size()
-    window = webview.create_window(
+    geom = api.get_saved_main_window_geometry()
+    create_kwargs = dict(
         title=f'{APP_DISPLAY_NAME} v{APP_VERSION}',
         url=html_path,
         js_api=api,
@@ -302,11 +303,18 @@ def main():
         text_select=True,
         frameless=True,
         easy_drag=False,
-        background_color='#0c0c14'
+        background_color='#0c0c14',
     )
+    if geom.get('x') is not None and geom.get('y') is not None:
+        create_kwargs['x'] = geom['x']
+        create_kwargs['y'] = geom['y']
+    window = webview.create_window(**create_kwargs)
     
     api._window = window
     enable_native_context_menu(window)
+    # 屏幕变化/上次坐标越界时，窗口就绪后夹回当前显示器可视区域
+    from src.web.native_window import clamp_when_ready
+    clamp_when_ready(window)
 
     api.start_update_watchdog()
 
