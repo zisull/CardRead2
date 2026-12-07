@@ -5,7 +5,7 @@ pywebview 在 `webview.start(debug=False)` 时会把
 副作用是连输入框/文本域的原生右键（复制、粘贴、全选）都没了。
 应用本身不需要调试菜单，但文本编辑需要系统菜单，所以窗口加载后单独把它打开。
 
-前端 `utils.js` 里有一道守卫：只在输入框、文本域、contenteditable 或
+前端 `js/shared/utils.js` 里有一道守卫：只在输入框、文本域、contenteditable 或
 已有选中文字时放行原生菜单，其余地方的右键行为保持不变。
 """
 import threading

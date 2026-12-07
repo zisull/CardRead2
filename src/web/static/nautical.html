@@ -4,13 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cardread Pro</title>
-    <link rel="stylesheet" href="common.css">
-    <link rel="stylesheet" href="nautical.css">
-    <script src="utils.js" defer></script>
-    <script src="common.js" defer></script>
-    <script src="js/theme-physics.js" defer></script>
-    <script src="virtual-scroll.js" defer></script>
-    <script src="nautical.js" defer></script>
+    <link rel="stylesheet" href="css/common.css">
+    <link rel="stylesheet" href="css/pages.css">
+    <link rel="stylesheet" href="css/layouts/nautical.css">
+    <script src="js/shared/utils.js" defer></script>
+    <script src="js/common/core.js" defer></script>
+    <script src="js/common/theme-runtime.js" defer></script>
+    <script src="js/common/bookshelf.js" defer></script>
+    <script src="js/common/logs.js" defer></script>
+    <script src="js/common/settings.js" defer></script>
+    <script src="js/common/bookmarks.js" defer></script>
+    <script src="js/common/stats.js" defer></script>
+    <script src="js/common/themes.js" defer></script>
+    <script src="js/common/window.js" defer></script>
+    <script src="js/common/search.js" defer></script>
+    <script src="js/common/update.js" defer></script>
+    <script src="js/common/notes.js" defer></script>
+    <script src="js/common/partials.js" defer></script>
+    <script src="js/common/settings-cards.js" defer></script>
+    <script src="js/shared/theme-physics.js" defer></script>
+    <script src="js/shared/virtual-scroll.js" defer></script>
+    <script src="js/layouts/nautical.js" defer></script>
 </head>
 <body>
     <div class="app" id="appRoot">
@@ -99,7 +113,7 @@
                     </div>
                 </div>
 
-                <div class="page-panel" id="pageSettings"><!-- 由 common.js loadPartials() 动态加载 --></div>
+                <div class="page-panel" id="pageSettings"><!-- 由 js/common/partials.js 注入 --></div>
 
                 <div class="page-panel" id="pageBookmark">
                     <div class="bookmark-list" id="bookmarkList">
@@ -107,7 +121,7 @@
                     </div>
                 </div>
 
-                <div class="page-panel" id="pageNotes"><!-- 由 common.js renderPartials() 动态加载 --></div>
+                <div class="page-panel" id="pageNotes"><!-- 由 js/common/partials.js 注入 --></div>
 
                 <div class="page-panel" id="pageStats">
                     <div class="stats-page" id="statsPage">
@@ -115,9 +129,9 @@
                     </div>
                 </div>
 
-                <div class="page-panel" id="pageGuide" style="padding:20px;overflow-y:auto;"><!-- 由 common.js loadPartials() 动态加载 --></div>
+                <div class="page-panel" id="pageGuide" style="padding:20px;overflow-y:auto;"><!-- 由 js/common/partials.js 注入 --></div>
 
-                <div class="page-panel" id="pageLog"><!-- 由 common.js loadPartials() 动态加载 --></div>
+                <div class="page-panel" id="pageLog"><!-- 由 js/common/partials.js 注入 --></div>
             </div>
 
             <div class="sidebar" id="sidebar">
