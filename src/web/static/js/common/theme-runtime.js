@@ -4,6 +4,7 @@
 // 供内联 onclick 与其它页面脚本直接调用，请勿改为 ES Module 或 IIFE。
 // ============================================================
 
+// 主题应用节流标记
 let _themeApplyPending = false;
 let _themeApplyArgs = null;
 

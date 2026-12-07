@@ -239,7 +239,7 @@ function renameBookFromContext() {
             // 调用 rename_book 同步重命名书名与物理文件名
             const r = await api().rename_book(bookName, newName.trim());
             if (r.success) {
-                _booksDirty = true;
+                _shelfDirty = true;
                 await loadDashboard();
             } else {
                 showToast(r.error || '重命名失败');

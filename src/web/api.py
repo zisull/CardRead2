@@ -1,7 +1,8 @@
 """pywebview API 模块
 
 提供 JavaScript 可调用的 Python 接口。
-通过 Mixin 拆分为：书架(api_books)、阅读(api_reader)、主题(api_themes)、窗口(api_windows)。
+通过 Mixin 拆分到 api_books / api_reader / api_themes / api_notes / api_annotations /
+api_stats / api_tts / api_storage / api_update / api_windows，本模块负责组装。
 """
 import os
 import threading
@@ -42,13 +43,17 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
     所有公共方法都可以被 JavaScript 调用。
     调用方式: await window.pywebview.api.method_name(args)
 
-    方法按职责拆分到六个 Mixin：
-    - BooksMixin:   书架列表、封面、统计、导入/删除/重命名
-    - NotesMixin:   便签增删改查、编辑窗口、桌面展示窗口
-    - ReaderMixin:  打开书籍、章节导航、搜索、书签
-    - ThemesMixin:  主题管理、自定义配色、布局、设置
-    - WindowsMixin: 窗口控制、日志、应用信息
-    - UpdateMixin:  自动更新检测、测速下载、换身重启
+    方法按职责拆分到十个 Mixin：
+    - BooksMixin:       书架列表、封面、统计、导入/删除/重命名
+    - NotesMixin:       便签增删改查、编辑窗口、桌面展示窗口
+    - ReaderMixin:      打开书籍、章节导航、搜索、书签
+    - AnnotationsMixin: 划线批注的增删改查与导出
+    - ThemesMixin:      主题管理、自定义配色、布局、设置
+    - StatsMixin:       阅读统计、每日目标、阅读趋势
+    - TTSMixin:         朗读配置、语音合成、音频缓存
+    - StorageMixin:     存储占用统计与智能清理
+    - WindowsMixin:     窗口控制、老板键、贴边隐藏、日志、应用信息
+    - UpdateMixin:      自动更新检测、测速下载、换身重启
     """
 
     def __init__(self):

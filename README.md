@@ -521,47 +521,64 @@ CardRead2/
 │   ├── core/                     # 核心引擎
 │   │   ├── reading_engine.py     #   阅读引擎（分块加载/进度追踪）
 │   │   ├── search_index.py       #   FTS5 全文搜索索引（单书 + 全库）
-│   │   ├── chapter_parser.py     #   章节解析器
+│   │   ├── chapter_parser.py     #   章节解析器（base_chapter_parser.py 为基类）
 │   │   ├── book_manager.py       #   书籍导入/扫描/管理
+│   │   ├── media_server.py       #   本地回环媒体服务（朗读音频）
 │   │   ├── tts.py                #   小米 MiMo 语音合成客户端
-│   │   └── data_store.py         #   数据持久化
+│   │   ├── updater.py            #   自动更新
+│   │   ├── data_store.py         #   配置/设置持久化
+│   │   └── db_store.py           #   SQLite 存储（书籍/书签/统计）
 │   ├── models/                   # 数据模型
 │   │   ├── book.py / bookmark.py / reading_progress.py
 │   ├── parsers/                  # 文件解析器
-│   │   ├── txt_parser.py         #   TXT 纯文本
-│   │   ├── epub_parser.py        #   EPUB 电子书
-│   │   ├── md_parser.py          #   Markdown
-│   │   └── mobi_parser.py        #   MOBI (KindleUnpack)
+│   │   ├── txt_parser.py / epub_parser.py / md_parser.py / mobi_parser.py
+│   │   └── base_parser.py / parser_factory.py / registry.py
 │   ├── themes/                   # 主题系统
 │   │   ├── theme_manager.py / theme_styles.py
 │   ├── utils/                    # 工具模块
 │   │   ├── encoding.py / file_utils.py / text_parser.py / lru_cache.py
+│   │   └── decorators.py / logging_config.py
 │   └── web/                      # Web 层
 │       ├── main.py               #   入口文件
-│       ├── api.py                #   API 主类
-│       ├── api_books.py          #   书籍 API
-│       ├── api_reader.py         #   阅读 API
-│       ├── api_themes.py         #   主题 API
-│       ├── api_notes.py          #   便签 API
-│       ├── api_annotations.py    #   划线批注 API
-│       ├── api_stats.py          #   阅读统计 API
-│       ├── api_tts.py            #   朗读 API
-│       ├── api_windows.py        #   窗口行为（原生拖动/老板键/贴边）
-│       ├── native_window.py      #   pywebview 窗口扩展
-│       ├── window_bounds.py      #   Win32 物理像素几何
-│       ├── edge_dock.py          #   贴边隐藏管理器
-│       ├── webview_tweaks.py     #   pywebview 初始化补丁
-│       └── static/               #   前端资源
-│           ├── elegant/gallery/nautical/vinyl  # 4 种布局（index.html 仅作兜底）
-│           ├── reader.html/js/css     # 阅读器
-│           ├── notes_editor/viewer    # 便签
-│           └── vendor/                # highlight.js
-├── tests/                        # 单元测试
+│       ├── api.py                #   API 主类（聚合各 Mixin）
+│       ├── api_books.py / api_reader.py / api_themes.py / api_notes.py
+│       ├── api_annotations.py / api_stats.py / api_tts.py / api_storage.py / api_update.py
+│       ├── api_windows.py        #   窗口行为聚合入口
+│       ├── api_window_frame.py   #   原生拖动/缩放/贴边
+│       ├── api_hotkey.py         #   老板键
+│       ├── api_app.py            #   应用级操作
+│       ├── api_helpers.py        #   布局注册表等公共辅助
+│       ├── native_window.py / window_bounds.py / edge_dock.py / webview_tweaks.py
+│       └── static/               #   前端资源（纯经典脚本，按顺序 defer）
+│           ├── *.html            #   8 个入口页：4 布局 + reader + 2 便签 + index 兜底
+│           ├── css/
+│           │   ├── common.css / pages.css
+│           │   ├── layouts/      #    4 套布局皮肤
+│           │   └── pages/        #    reader / notes_editor / notes_viewer
+│           ├── js/
+│           │   ├── shared/       #    utils / theme-physics / virtual-scroll
+│           │   ├── common/       #    14 个公共页面模块（core/themes/bookshelf/…）
+│           │   ├── reader/       #    12 个阅读器模块
+│           │   ├── layouts/      #    4 套布局脚本
+│           │   └── pages/        #    便签编辑/查看
+│           ├── assets/           #    默认背景图
+│           └── vendor/           #    highlight.js
+├── tests/                        # 单元测试（含单文件行数守卫）
+├── tools/                        # 开发/联调脚本（e2e_*、probe_*、make_*）
+├── docs/                         # 第三方库参考文档
 ├── requirements.txt              # 运行时依赖
 ├── requirements-build.txt        # 构建依赖
 ├── build_nuitka.bat              # 本地 Nuitka 构建脚本
 └── .github/workflows/release.yml # CI/CD 自动构建
 ```
+
+### 代码组织约定
+
+- 单个代码文件不超过 1000 行，超了就按职责拆分；`tests/test_file_size.py` 会拦截。
+- 前端是 pywebview `file://` 页面：只能用经典脚本 + 有序 `defer`，不要改成 ES Module、IIFE 或 `fetch` 局部 HTML。
+- 公共逻辑放 `js/common/`，布局专属放 `js/layouts/`，页面专属放 `js/pages/`，第三方放 `vendor/`。
+- 顶层函数保持全局可见，内联 `onclick` 直接调用；新增页面时记得在布局 HTML 里补齐脚本顺序。
+
 
 ---
 

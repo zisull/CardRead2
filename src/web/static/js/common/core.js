@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 
+// 书名哈希 → HSL 动态生成颜色，永不重复（取代 12 组硬编码 NEON_COLORS）
 function getBookColor(name) {
     let h = 0;
     for (let i = 0; i < name.length; i++) h = ((h << 5) - h + name.charCodeAt(i)) | 0;

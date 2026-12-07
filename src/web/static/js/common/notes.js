@@ -143,18 +143,6 @@ function initNoteDragSelect() {
     list.addEventListener('pointerleave', stopDrag);
 }
 
-function selectAllNotes() {
-    return;
-}
-
-async function deleteSelectedNotes() {
-    return;
-}
-
-async function deleteAllNotes() {
-    return;
-}
-
 async function deleteNote(noteId) {
     showConfirm('删除便签', '确定要删除这个便签吗？\n此操作不可撤销。', async function() {
         try {

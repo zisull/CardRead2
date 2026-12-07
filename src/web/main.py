@@ -240,7 +240,7 @@ def setup_logging():
 def get_html_path(layout: str = 'nautical'):
     if layout not in AVAILABLE_LAYOUTS:
         layout = 'nautical'
-    # 扁平化结构：所有文件在 static/ 目录，layout 独特文件命名为 layout.html/css/js
+    # 布局入口页统一放在 static/ 根目录，命名与布局 id 一致（layout.html）
     path = os.path.join(_BASE_PATH, 'static', f'{layout}.html')
     if not os.path.isfile(path):
         path = os.path.join(_BASE_PATH, 'static', 'nautical.html')
