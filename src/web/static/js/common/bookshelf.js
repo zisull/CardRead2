@@ -148,8 +148,6 @@ async function resetApp() {
     });
 }
 
-async function openDataFolder() { try { await api().open_data_folder(); } catch (e) { showToast('打开存档目录失败'); } }
-
 function showContextMenu(e, name) {
     e.preventDefault();
     contextMenuBook = name;

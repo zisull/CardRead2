@@ -61,33 +61,11 @@ function getBookColor(name) {
     }
     return [hslToHex(h, s1, l1), hslToHex(h2, s2, l2)];
 }
-function getStatusColor(pctNum) {
-    if (pctNum >= 100) return ['#00b894','#55efc4'];
-    if (pctNum > 0) return ['#5b86e5','#36d1dc'];
-    return ['#666','#888'];
-}
-function getBookChar(name) {
-    if (!name) return '?';
-    for (var i = 0; i < name.length; i++) {
-        var ch = name.charAt(i);
-        if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) return ch;
-        if (/[a-zA-Z]/.test(ch)) return ch.toUpperCase();
-        if (/[0-9]/.test(ch)) return ch;
-    }
-    return name.charAt(0) || '?';
-}
 function _fmtTimeDetail(iso) {
     if (!iso) return '';
     var s = String(iso).replace('T', ' ');
     var dot = s.indexOf('.');
     return dot > 0 ? s.substring(0, dot) : s;
-}
-function highlightMatch(text, query) {
-    if (!query) return escapeHtml(text);
-    var escaped = escapeHtml(text);
-    var q = escapeHtml(query);
-    var re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
-    return escaped.replace(re, '<mark class="search-hl">$1</mark>');
 }
 function getProgressColor(pct) {
     var p = Math.max(0, Math.min(100, pct));

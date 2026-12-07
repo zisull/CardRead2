@@ -563,7 +563,7 @@ CardRead2/
 │           │   └── pages/        #    便签编辑/查看
 │           ├── assets/           #    默认背景图
 │           └── vendor/           #    highlight.js
-├── tests/                        # 单元测试（含单文件行数守卫）
+├── tests/                        # 单元测试（含行数守卫、前端静态引用检查）
 ├── tools/                        # 开发/联调脚本（e2e_*、probe_*、make_*）
 ├── docs/                         # 第三方库参考文档
 ├── requirements.txt              # 运行时依赖
@@ -578,6 +578,7 @@ CardRead2/
 - 前端是 pywebview `file://` 页面：只能用经典脚本 + 有序 `defer`，不要改成 ES Module、IIFE 或 `fetch` 局部 HTML。
 - 公共逻辑放 `js/common/`，布局专属放 `js/layouts/`，页面专属放 `js/pages/`，第三方放 `vendor/`。
 - 顶层函数保持全局可见，内联 `onclick` 直接调用；新增页面时记得在布局 HTML 里补齐脚本顺序。
+- `index.html` 只是布局页缺失时的纯静态兜底，不要挂脚本或依赖公共模块；`tests/test_static_assets.py` 会检查资源引用、脚本顺序和内联事件函数。
 
 
 ---

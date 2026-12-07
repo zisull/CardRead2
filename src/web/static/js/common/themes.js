@@ -211,33 +211,6 @@ function randomThemeColors() {
     autoSaveSettings();
 }
 
-async function exportThemeColors() {
-    try {
-        const path = await api().export_theme_color();
-        if (path) {
-            showToast('配色已导出');
-        } else {
-            showToast('导出已取消');
-        }
-    } catch (e) { showToast('导出配色失败'); }
-}
-
-async function importThemeColors() {
-    try {
-        const colors = await api().import_theme_color();
-        if (colors) {
-            allThemeData = [];
-            await loadTheme();
-            if (document.getElementById('pageSettings').classList.contains('active')) {
-                await renderThemeGrid();
-            }
-            showToast('配色已导入');
-        } else {
-            showToast('导入已取消');
-        }
-    } catch (e) { showToast('导入配色失败'); }
-}
-
 async function addCustomTheme() {
     const colors = customThemeColors || {
         bg: getColorPicker('capBg'),
