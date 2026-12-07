@@ -1,0 +1,163 @@
+// 书籍信息加载、分块加载与上下滚动补载（由 reader.js 拆分）
+
+        async function loadBookData() {
+            showLoading();
+            updateLoadingProgress('正在获取书籍信息...', 5);
+            try {
+                let displayData = null;
+                let pollDelay = 200;
+                for (let i = 0; i < 10; i++) {
+                    displayData = await api().get_book_display_data(bookName);
+                    if (displayData.success) break;
+                    updateLoadingProgress('正在解析书籍...', 5 + Math.min(i * 4, 30));
+                    await new Promise(r => setTimeout(r, pollDelay));
+                    pollDelay = Math.min(pollDelay * 1.4, 1000);
+                }
+                if (!displayData || !displayData.success) { $el.content.textContent = (displayData && displayData.error) || '打开失败'; hideLoading(); return; }
+                $el.bookTitle.textContent = '📖 ' + (bookName.length > 10 ? bookName.slice(0,10)+'…' : bookName);
+                currentChapter = displayData.current_chapter;
+                chapterCount = displayData.chapter_count;
+                chapters = displayData.chapters;
+                savedPosition = displayData.scroll_percent || 0;
+                if (displayData.settings) readerSettings = displayData.settings;
+                _lastAppliedSettings = {};
+                renderToc();
+                updateNavButtons();
+                applyBackgroundImage(readerSettings);
+                updateLoadingProgress('正在生成全文...', 10);
+                await initChunkedLoad();
+            } catch (e) {
+                $el.content.textContent = '加载失败';
+                hideLoading();
+            }
+        }
+
+        function getChapterRatio() {
+            const anchor = document.getElementById('ch-' + currentChapter);
+            if (!anchor) return 0;
+            const c = $el.readerContent;
+            const nextAnchor = document.getElementById('ch-' + (currentChapter + 1));
+            const chapterBottom = nextAnchor ? nextAnchor.offsetTop : c.scrollHeight;
+            const chapterHeight = chapterBottom - anchor.offsetTop;
+            const scrollInChapter = Math.max(0, c.scrollTop - anchor.offsetTop);
+            return chapterHeight > 0 ? Math.min(1, scrollInChapter / chapterHeight) : 0;
+        }
+
+        async function initChunkedLoad() {
+            const savedChapter = currentChapter;
+            const savedRatio = (savedPosition > 0 && savedPosition <= 100000) ? savedPosition / 100000 : 0;
+            const start = Math.max(0, savedChapter - Math.floor(CHUNK_SIZE / 2));
+            const count = CHUNK_SIZE;
+            updateLoadingProgress('正在加载章节...', 20);
+            try {
+                const r = await api().get_chapters_range(bookName, start, count);
+                if (!r.success) { $el.content.textContent = r.error || '加载失败'; hideLoading(); return; }
+                updateLoadingProgress('正在渲染页面...', 90);
+                const fragment = document.createRange().createContextualFragment('<div class="full-text">' + r.html + '</div>');
+                $el.content.innerHTML = '';
+                $el.content.appendChild(fragment);
+                $el.content.classList.remove('chapter-fade');
+                void $el.content.offsetWidth;
+                $el.content.classList.add('chapter-fade');
+                loadedStart = r.start;
+                loadedEnd = r.end;
+                chapterCount = r.total;
+                invalidateCache();
+                forceOpenDetails();
+                applyReaderSettings();
+                processCodeBlocks();
+                applyAnnotationHighlights();
+                updateChapterInfo();
+                if (savedChapter > 0 || savedRatio > 0) {
+                    updateLoadingProgress('正在恢复阅读位置...', 96);
+                    setTimeout(() => {
+                        const anchor = document.getElementById('ch-' + savedChapter);
+                        if (anchor) {
+                            currentChapter = savedChapter;
+                            const nextAnchor = document.getElementById('ch-' + (savedChapter + 1));
+                            const chapterBottom = nextAnchor ? nextAnchor.offsetTop : $el.readerContent.scrollHeight;
+                            const chapterHeight = chapterBottom - anchor.offsetTop;
+                            $el.readerContent.scrollTop = anchor.offsetTop + savedRatio * chapterHeight;
+                            renderToc();
+                            updateChapterInfo();
+                        }
+                        savedPosition = 0;
+                        updateProgress();
+                        hideLoading();
+                    }, 200);
+                } else {
+                    hideLoading();
+                }
+            } catch (e) {
+                $el.content.textContent = '加载失败';
+                hideLoading();
+            }
+        }
+
+        async function loadMoreDown() {
+            if (isLoadingMore || loadedEnd >= chapterCount) return;
+            isLoadingMore = true;
+            const start = loadedEnd;
+            const count = Math.min(CHUNK_SIZE, chapterCount - start);
+            try {
+                const r = await api().get_chapters_range(bookName, start, count);
+                if (r.success && r.html) {
+                    const ft = $el.content.querySelector('.full-text');
+                    if (ft) {
+                        const wrapper = document.createElement('div');
+                        wrapper.innerHTML = '<hr class="ch-sep">' + r.html;
+                        appendAnchorsFrom(wrapper);
+                        ft.appendChild(wrapper);
+                    }
+                    loadedEnd = r.end;
+                    forceOpenDetails();
+                    applyReaderSettings();
+                    processCodeBlocks();
+                    applyAnnotationHighlights();
+                }
+            } catch (e) {}
+            isLoadingMore = false;
+        }
+
+        async function loadMoreUp() {
+            if (isLoadingMore || loadedStart <= 0) return;
+            isLoadingMore = true;
+            const c = $el.readerContent;
+            const oldHeight = c.scrollHeight;
+            const start = Math.max(0, loadedStart - CHUNK_SIZE);
+            const count = loadedStart - start;
+            try {
+                const r = await api().get_chapters_range(bookName, start, count);
+                if (r.success && r.html) {
+                    const ft = $el.content.querySelector('.full-text');
+                    if (ft) {
+                        const fragment = document.createRange().createContextualFragment(r.html + '<hr class="ch-sep">');
+                        const wrapper = document.createElement('div');
+                        wrapper.appendChild(fragment);
+                        appendAnchorsFrom(wrapper);
+                        ft.prepend(wrapper);
+                    }
+                    loadedStart = r.start;
+                    forceOpenDetails();
+                    applyReaderSettings();
+                    processCodeBlocks();
+                    applyAnnotationHighlights();
+                    requestAnimationFrame(() => {
+                        c.scrollTop += c.scrollHeight - oldHeight;
+                    });
+                }
+            } catch (e) {}
+            isLoadingMore = false;
+        }
+
+        function checkLoadMore() {
+            if (isLoadingMore) return;
+            const c = $el.readerContent;
+            if (c.scrollTop + c.clientHeight > c.scrollHeight - 1000 && loadedEnd < chapterCount) {
+                loadMoreDown();
+            }
+            if (c.scrollTop < 1000 && loadedStart > 0) {
+                loadMoreUp();
+            }
+        }
+

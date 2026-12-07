@@ -1,11 +1,11 @@
-// 从 reader.js 里取出真实源码的 _firstVisibleBlockIndex 做边界验证
+// 从阅读窗口 TTS 模块里取出真实源码的 _firstVisibleBlockIndex 做边界验证
 // 用法: node tools/check_tts_visible.mjs
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'web', 'static', 'reader.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'web', 'static', 'js', 'reader', 'reader-tts.js'), 'utf8');
 
 const m = src.match(/function _firstVisibleBlockIndex\(blocks\) \{[\s\S]*?\n        \}/);
 if (!m) {

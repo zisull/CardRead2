@@ -689,7 +689,7 @@ del /f /q "%~f0" >nul 2>nul
                 w = self._reader_windows[book_name] if has_window else None
             if has_window and w is not None:
                 try:
-                    # 后端只调前端暴露的函数，JS 逻辑留在 reader.js 维护
+                    # 后端只调前端暴露的函数，JS 逻辑留在阅读窗口前端脚本维护
                     ch_json = json.dumps(chapter)
                     pos_json = json.dumps(position)
                     w.evaluate_js(

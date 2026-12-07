@@ -27,7 +27,7 @@ from .registry import register_parser
 class CardReadRenderer(mistune.HTMLRenderer):
     """自定义 mistune 渲染器，输出纯结构 HTML（无内联颜色）。
 
-    主题配色由前端 CSS 变量控制（reader.js _applyThemeVars），
+    主题配色由前端 CSS 变量控制（reader-theme.js _applyThemeVars），
     colors 参数为保留参数当前未使用，避免主题切换时重渲染。
     """
 
