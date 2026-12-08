@@ -19,6 +19,7 @@
                 var card = document.querySelector('.card');
                 if (card) card.style.background = '';
             }
+            if (typeof refreshMermaidTheme === 'function') refreshMermaidTheme();
         }
 
         async function loadTheme() {

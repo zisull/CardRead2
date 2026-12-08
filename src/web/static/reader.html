@@ -127,6 +127,15 @@
         <button data-act="highlight">🖍 划线</button>
         <button data-act="note">✏ 批注</button>
         <button data-act="copy">📋 复制</button>
+        <button data-act="lookup">🔍 查词</button>
+        <button data-act="translate">🌐 翻译</button>
+    </div>
+    <div class="lookup-pop" id="lookupPop">
+        <div class="lookup-head">
+            <span class="lookup-title" id="lookupTitle">查词</span>
+            <button class="lookup-close" onclick="closeLookupPop()" title="关闭">✕</button>
+        </div>
+        <div class="lookup-body" id="lookupBody"></div>
     </div>
     <div class="anno-pop" id="annoPop">
         <div class="anno-pop-title" id="annoPopTitle">写批注</div>
@@ -149,14 +158,27 @@
         <div class="ctx-sep"></div>
         <div class="ctx-item" onclick="ctxAction('reset')"><span class="ctx-icon">⬜</span><span>重置大小</span></div>
     </div>
-    <div class="img-lightbox" id="imgLightbox" onclick="if(event.target===this)closeLightbox()">
-        <img id="lbImg" src="">
-        <button class="lb-close" onclick="closeLightbox()">✕</button>
+    <div class="img-lightbox" id="imgLightbox">
+        <div class="lb-toolbar">
+            <button class="lb-btn" onclick="lbZoom(-0.25)" title="缩小">−</button>
+            <span class="lb-zoom" id="lbZoomLabel">100%</span>
+            <button class="lb-btn" onclick="lbZoom(0.25)" title="放大">＋</button>
+            <button class="lb-btn" onclick="lbResetZoom()" title="原始大小">1:1</button>
+            <button class="lb-btn" onclick="lbFit()" title="适应窗口">适应</button>
+            <button class="lb-btn lb-save" onclick="saveLightboxImage()" title="保存原图">⬇ 保存原图</button>
+        </div>
+        <div class="lb-stage" id="lbStage" onclick="if(event.target===this)closeLightbox()">
+            <img id="lbImg" src="" alt="" draggable="false">
+        </div>
+        <button class="lb-close" onclick="closeLightbox()" title="关闭">✕</button>
     </div>
     <script src="js/reader/reader-core.js" defer></script>
+    <script src="js/reader/reader-lightbox.js" defer></script>
+    <script src="js/reader/reader-lookup.js" defer></script>
     <script src="js/reader/reader-theme.js" defer></script>
     <script src="js/reader/reader-load.js" defer></script>
     <script src="js/reader/reader-pdf.js" defer></script>
+    <script src="js/reader/reader-content-extra.js" defer></script>
     <script src="js/reader/reader-progress.js" defer></script>
     <script src="js/reader/reader-settings.js" defer></script>
     <script src="js/reader/reader-toc.js" defer></script>

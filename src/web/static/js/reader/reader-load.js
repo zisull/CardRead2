@@ -90,6 +90,7 @@
                 applyReaderSettings();
                 processCodeBlocks();
                 applyAnnotationHighlights();
+                processRichContent();
                 updateChapterInfo();
                 if (savedChapter > 0 || savedRatio > 0) {
                     updateLoadingProgress('正在恢复阅读位置...', 96);
@@ -138,6 +139,7 @@
                     applyReaderSettings();
                     processCodeBlocks();
                     applyAnnotationHighlights();
+                    processRichContent();
                 }
             } catch (e) {}
             isLoadingMore = false;
@@ -166,6 +168,7 @@
                     applyReaderSettings();
                     processCodeBlocks();
                     applyAnnotationHighlights();
+                    processRichContent();
                     requestAnimationFrame(() => {
                         c.scrollTop += c.scrollHeight - oldHeight;
                     });

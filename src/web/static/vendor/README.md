@@ -30,15 +30,30 @@ vendor/
 ├── highlight.min.js
 ├── highlight.styles/
 │   └── default.min.css
-└── languages/
-    ├── python.min.js
-    ├── javascript.min.js
-    ├── bash.min.js
-    ├── json.min.js
-    ├── html.min.js
-    ├── css.min.js
-    └── markdown.min.js
+├── languages/
+│   ├── python.min.js
+│   ├── javascript.min.js
+│   ├── bash.min.js
+│   ├── json.min.js
+│   ├── html.min.js
+│   ├── css.min.js
+│   └── markdown.min.js
+├── katex/                 # 数学公式渲染（MIT）
+│   ├── katex.min.js
+│   ├── katex.min.css
+│   ├── fonts/*.woff2
+│   └── LICENSE
+└── mermaid/               # 流程图/时序图等（MIT）
+    ├── mermaid.min.js
+    └── LICENSE
 ```
+
+## 数学公式与图表
+
+- KaTeX 0.16.11：`vendor/katex/`，按需加载，仅当正文出现公式分隔符时引入。
+- Mermaid 11.4.1：`vendor/mermaid/`，按需加载，仅当正文出现 `pre.mermaid` 时引入。
+- 两者均为 MIT 许可，许可证原文见各自目录的 `LICENSE`。
+- 离线词典见 `../dict/`（ECDICT，MIT）。
 
 ## 下载方式
 

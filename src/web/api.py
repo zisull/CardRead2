@@ -23,6 +23,7 @@ from src.web.api_annotations import AnnotationsMixin
 from src.web.api_books import BooksMixin
 from src.web.api_notes import NotesMixin
 from src.web.api_reader import ReaderMixin
+from src.web.api_reading_assist import ReadingAssistMixin
 from src.web.api_stats import StatsMixin
 from src.web.api_storage import StorageMixin
 from src.web.api_tts import TTSMixin
@@ -36,8 +37,8 @@ from src.config import PREVIEW_CACHE_CAPACITY, COVER_CACHE_CAPACITY
 __all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 
-class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
-          StatsMixin, TTSMixin, StorageMixin, WindowsMixin, UpdateMixin):
+class Api(BooksMixin, NotesMixin, ReaderMixin, ReadingAssistMixin, AnnotationsMixin,
+          ThemesMixin, StatsMixin, TTSMixin, StorageMixin, WindowsMixin, UpdateMixin):
     """pywebview API 类
 
     所有公共方法都可以被 JavaScript 调用。
@@ -47,6 +48,7 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
     - BooksMixin:       书架列表、封面、统计、导入/删除/重命名
     - NotesMixin:       便签增删改查、编辑窗口、桌面展示窗口
     - ReaderMixin:      打开书籍、章节导航、搜索、书签
+    - ReadingAssistMixin: 划词查词、翻译与图片保存
     - AnnotationsMixin: 划线批注的增删改查与导出
     - ThemesMixin:      主题管理、自定义配色、布局、设置
     - StatsMixin:       阅读统计、每日目标、阅读趋势
