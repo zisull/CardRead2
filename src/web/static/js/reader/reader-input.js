@@ -172,7 +172,7 @@
             $el.content.addEventListener('click', e => {
                 if (e.target.tagName === 'IMG' && e.target.closest('.text')) {
                     e.preventDefault();
-                    openLightbox(e.target.src);
+                    openLightbox(e.target.src, e.target.alt);
                     return;
                 }
                 const link = e.target.closest('a');

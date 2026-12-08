@@ -273,6 +273,12 @@
                         createAnnotation(info, '', 'yellow');
                     } else if (act === 'note') {
                         openAnnoPop(info, null);
+                    } else if (act === 'lookup') {
+                        hideSelectionBar();
+                        lookupSelection(info);
+                    } else if (act === 'translate') {
+                        hideSelectionBar();
+                        translateSelection(info);
                     }
                 });
             });

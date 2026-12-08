@@ -50,15 +50,6 @@
             bgOverlay: null
         };
 
-        function openLightbox(src) {
-            document.getElementById('lbImg').src = src;
-            document.getElementById('imgLightbox').classList.add('active');
-        }
-        function closeLightbox() {
-            document.getElementById('imgLightbox').classList.remove('active');
-            document.getElementById('lbImg').src = '';
-        }
-
         async function init() {
             $el.content = document.getElementById('contentArea');
             $el.readerContent = document.getElementById('readerContent');
