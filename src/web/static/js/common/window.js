@@ -116,19 +116,50 @@ function toggleCapMore(e) {
     if (menu) menu.classList.toggle('show');
 }
 
-// 窗口拖动：优先让 Windows 接管（系统模态循环，零延迟 + 边缘吸附）；
-// 350ms 内窗口没动说明系统没接管，退回逐帧 move，避免标题栏变“假死”。
-let _gestureActive = false;
-document.addEventListener('mousedown', function () { _gestureActive = true; }, true);
-document.addEventListener('mouseup', function () { _gestureActive = false; }, true);
-
+// 窗口拖动：优先走 Win32 平滑跟随（Python 端按物理坐标移动窗口），
+// 原生不可用时退回逐帧移动。标题栏整块可拖，指针是“抓手”而不是四向箭头。
 (function setupDrag() {
     const titleBar = document.getElementById('titleBar');
     if (!titleBar) return;
-    let dragging = false, lastX = 0, lastY = 0;
-    let _dragRAF = null, dx = 0, dy = 0;
-    let nativeDrag = false;
-    let nativeDragDone = true;
+    let nativeDrag = true;
+    let dragging = false, jsDrag = false;
+    let lastX = 0, lastY = 0, dx = 0, dy = 0;
+    let _dragRAF = null;
+
+    function setDragging(on) {
+        document.body.classList.toggle('window-dragging', on);
+    }
+
+    function beginJsDrag(x, y) {
+        jsDrag = true;
+        lastX = x; lastY = y; dx = 0; dy = 0;
+    }
+
+    function onMove(e) {
+        if (!jsDrag) return;
+        dx += e.screenX - lastX; dy += e.screenY - lastY;
+        lastX = e.screenX; lastY = e.screenY;
+        if (!_dragRAF) {
+            _dragRAF = requestAnimationFrame(function () {
+                if (dx || dy) { try { api().move_main_window(dx, dy); } catch (e2) {} }
+                dx = 0; dy = 0; _dragRAF = null;
+            });
+        }
+    }
+
+    function endGesture() {
+        const wasJs = jsDrag;
+        dragging = false; jsDrag = false;
+        setDragging(false);
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', endGesture);
+        if (_dragRAF) { cancelAnimationFrame(_dragRAF); _dragRAF = null; }
+        if (wasJs) {
+            try { api().finish_main_window_drag().catch(function () {}); } catch (e) {}
+            try { api().save_main_window_geometry().catch(function () {}); } catch (e) {}
+        }
+        dx = 0; dy = 0;
+    }
 
     try {
         if (api() && api().native_window_support) {
@@ -138,57 +169,51 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
         }
     } catch (e) { nativeDrag = false; }
 
-    function beginJsDrag(x, y) {
-        dragging = true; lastX = x; lastY = y; dx = 0; dy = 0;
-    }
-
-    document.addEventListener('mousemove', e => {
-        if (!dragging) return;
-        dx += e.screenX - lastX; dy += e.screenY - lastY;
-        lastX = e.screenX; lastY = e.screenY;
-        if (!_dragRAF) {
-            _dragRAF = requestAnimationFrame(() => {
-                if (dx || dy) { try { api().move_main_window(dx, dy); } catch (e2) {} }
-                dx = 0; dy = 0; _dragRAF = null;
-            });
-        }
-    });
-    document.addEventListener('mouseup', () => {
-        if (!dragging) return;
-        dragging = false;
-        try { api().finish_main_window_drag().catch(function () {}); } catch (e) {}
-        try { api().save_main_window_geometry().catch(function () {}); } catch (e) {}
-    });
+    titleBar.addEventListener('dragstart', function (e) { e.preventDefault(); });
 
     titleBar.addEventListener('mousedown', function (e) {
-        if (e.target.closest('.win-btn') || e.target.closest('input')) return;
+        if (e.button !== 0) return;
+        if (e.target.closest('.win-btn, button, input, textarea, select, a')) return;
+        e.preventDefault();
+        dragging = true;
+        setDragging(true);
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', endGesture);
         if (!nativeDrag) { beginJsDrag(e.screenX, e.screenY); return; }
 
         const sx = e.screenX, sy = e.screenY;
-        let origin = null;
-        nativeDragDone = false;
         try {
-            api().get_main_window_position().then(function (p) { origin = p; }).catch(function () {});
-            api().start_window_drag().then(function (ok) {
-                nativeDragDone = true;
-                if (ok) { try { api().save_main_window_geometry().catch(function () {}); } catch (e2) {} }
-            }).catch(function () { nativeDragDone = true; });
-        } catch (err) {
-            nativeDrag = false;
-            beginJsDrag(sx, sy);
-            return;
-        }
-        // 系统若没接管，窗口位置不会变：这时接管回来，别让用户以为卡死
-        setTimeout(function () {
-            if (!_gestureActive || !nativeDragDone) return;
-            api().get_main_window_position().then(function (pos) {
-                if (!origin || !pos) return;
-                if (Math.abs(pos.x - origin.x) + Math.abs(pos.y - origin.y) < 3) {
+            Promise.resolve(api().start_window_drag()).then(function (ok) {
+                if (ok) {
+                    // 原生拖动会阻塞到松手，这里只需要收拾指针形态
+                    dragging = false;
+                    setDragging(false);
+                } else if (dragging) {
+                    // 原生拖动没接管：本次手势立即退回逐帧移动
                     nativeDrag = false;
                     beginJsDrag(sx, sy);
                 }
-            }).catch(function () {});
-        }, 350);
+            }).catch(function () {
+                if (dragging) {
+                    nativeDrag = false;
+                    beginJsDrag(sx, sy);
+                }
+            });
+        } catch (err) {
+            nativeDrag = false;
+            beginJsDrag(sx, sy);
+        }
+    });
+
+    // 双击标题栏最大化 / 还原（和系统窗口一致）
+    titleBar.addEventListener('dblclick', function (e) {
+        if (e.target.closest('.win-btn, button, input, textarea, select, a')) return;
+        e.preventDefault();
+        if (typeof toggleMaximize === 'function') toggleMaximize();
+    });
+
+    window.addEventListener('blur', function () {
+        if (dragging) endGesture();
     });
 })();
 
@@ -201,7 +226,6 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
     document.body.appendChild(grip);
 
     let nativeResize = false;
-    let nativeResizeDone = true;
     try {
         if (api() && api().native_window_support) {
             api().native_window_support().then(function (s) {
@@ -253,12 +277,8 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
             return;
         }
 
-        let origin = null;
-        nativeResizeDone = false;
         try {
-            api().get_main_window_size().then(function (s) { origin = s; }).catch(function () {});
-            api().start_window_resize('bottom-right').then(function (ok) {
-                nativeResizeDone = true;
+            Promise.resolve(api().start_window_resize('bottom-right')).then(function (ok) {
                 if (ok) {
                     try { api().get_main_window_size().then(function (s) {
                         if (s && s.width) api().save_main_window_size(s.width, s.height);
@@ -266,21 +286,22 @@ document.addEventListener('mouseup', function () { _gestureActive = false; }, tr
                     try { api().save_main_window_geometry().catch(function () {}); } catch (err) {}
                 } else {
                     nativeResize = false;
+                    api().get_main_window_size().then(function (s) {
+                        beginJsResize(s, sx, sy);
+                    });
                 }
-            }).catch(function () { nativeResizeDone = true; nativeResize = false; });
-        } catch (err) { nativeResize = false; nativeResizeDone = true; }
-
-        // 同样加个兜底：系统没接管就自己算
-        setTimeout(function () {
-            if (!_gestureActive || resizing || !nativeResizeDone) return;
-            api().get_main_window_size().then(function (now) {
-                if (!origin || !now) return;
-                if (now.width === origin.width && now.height === origin.height) {
-                    nativeResize = false;
-                    beginJsResize(now, sx, sy);
-                }
-            }).catch(function () {});
-        }, 350);
+            }).catch(function () {
+                nativeResize = false;
+                api().get_main_window_size().then(function (s) {
+                    beginJsResize(s, sx, sy);
+                });
+            });
+        } catch (err) {
+            nativeResize = false;
+            api().get_main_window_size().then(function (s) {
+                beginJsResize(s, sx, sy);
+            });
+        }
     });
 })();
 

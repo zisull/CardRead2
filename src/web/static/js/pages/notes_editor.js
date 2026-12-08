@@ -211,19 +211,19 @@
     });
 
     function setupDrag() {
-        var dragging = false, lastX = 0, lastY = 0;
+        var dragging = false, jsDrag = false, lastX = 0, lastY = 0;
         var _dragThrottle = null, dx = 0, dy = 0;
-        titleBar.addEventListener('mousedown', function(e) {
-            if (e.target.closest('.win-btn')) return;
-            dragging = true;
-            lastX = e.screenX;
-            lastY = e.screenY;
-            dx = 0;
-            dy = 0;
-            e.preventDefault();
-        });
-        document.addEventListener('mousemove', function(e) {
-            if (!dragging) return;
+        var nativeDrag = true;
+
+        function setDragging(on) {
+            document.body.classList.toggle('window-dragging', on);
+        }
+        function beginJsDrag(x, y) {
+            jsDrag = true;
+            lastX = x; lastY = y; dx = 0; dy = 0;
+        }
+        function onMove(e) {
+            if (!jsDrag) return;
             dx += e.screenX - lastX;
             dy += e.screenY - lastY;
             lastX = e.screenX;
@@ -236,10 +236,47 @@
                     _dragThrottle = null;
                 });
             }
+        }
+        function endGesture() {
+            dragging = false; jsDrag = false;
+            setDragging(false);
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', endGesture);
+            if (_dragThrottle) { cancelAnimationFrame(_dragThrottle); _dragThrottle = null; }
+            if (noteId) { try { api().finish_note_window_drag(noteId); } catch (e) {} }
+            dx = 0; dy = 0;
+        }
+
+        titleBar.addEventListener('dragstart', function(e) { e.preventDefault(); });
+        titleBar.addEventListener('mousedown', function(e) {
+            if (e.button !== 0) return;
+            if (e.target.closest('.win-btn, button, input, textarea, select, a')) return;
+            e.preventDefault();
+            dragging = true;
+            setDragging(true);
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', endGesture);
+            if (!noteId) return;
+            if (!nativeDrag) { beginJsDrag(e.screenX, e.screenY); return; }
+            var sx = e.screenX, sy = e.screenY;
+            try {
+                Promise.resolve(api().start_note_window_drag(noteId)).then(function(ok) {
+                    if (ok) {
+                        dragging = false;
+                        setDragging(false);
+                    } else if (dragging) {
+                        nativeDrag = false;
+                        beginJsDrag(sx, sy);
+                    }
+                }).catch(function() {
+                    if (dragging) { nativeDrag = false; beginJsDrag(sx, sy); }
+                });
+            } catch (err) {
+                nativeDrag = false;
+                beginJsDrag(sx, sy);
+            }
         });
-        document.addEventListener('mouseup', function() {
-            dragging = false;
-        });
+        window.addEventListener('blur', function() { if (dragging) endGesture(); });
     }
 
     function setupResize() {

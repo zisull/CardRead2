@@ -101,6 +101,8 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
         self._start_reading_flush()
         # 贴边隐藏状态 + 全局老板键 F11（Windows）
         self._init_window_behavior()
+        # 托盘常驻（Windows）
+        self._init_tray()
 
     def _start_reading_flush(self) -> None:
         """定时把进行中的阅读会话结算到当天统计

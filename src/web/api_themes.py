@@ -7,6 +7,7 @@ import os
 import shutil
 import threading
 import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -420,6 +421,9 @@ class ThemesMixin:
             clean = {k: v for k, v in settings.items() if k not in ('current_theme', 'theme_colors')}
             self._data_store.update_settings(clean)
             self._save_immediate()
+            if any(k in clean for k in ('tray_enabled', 'close_to_tray')):
+                with suppress(Exception):
+                    self._apply_tray_settings()
             if theme_name or theme_colors:
                 self._invalidate_themes_cache()
             return True

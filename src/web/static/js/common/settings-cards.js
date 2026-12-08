@@ -167,10 +167,22 @@ function _injectWindowCard() {
         'cursor:pointer;transition:border-color .15s,color .15s;">F11</button>' +
         '<span id="bossHotkeyHint" style="font-size:10px;color:var(--fg3);">点击后按下新组合键</span>' +
         '</div>' +
+        '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:11px;color:var(--fg);">' +
+        '<input type="checkbox" id="setTrayEnabled" style="margin-top:2px;cursor:pointer;flex-shrink:0;">' +
+        '<span>显示托盘图标<br><span style="color:var(--fg3);font-size:10px;">' +
+        '托盘常驻，单击图标或右键菜单可快速显示 / 隐藏窗口。</span></span>' +
+        '</label>' +
+        '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:11px;color:var(--fg);padding-left:20px;">' +
+        '<input type="checkbox" id="setCloseToTray" style="margin-top:2px;cursor:pointer;flex-shrink:0;">' +
+        '<span>关闭时最小化到托盘<br><span style="color:var(--fg3);font-size:10px;">' +
+        '点主窗口的 × 会隐藏全部窗口并常驻托盘；彻底退出请用托盘菜单的「退出」。</span></span>' +
+        '</label>' +
         '</div>';
     host.appendChild(card);
     const edge = card.querySelector('#setEdgeHide');
     const boss = card.querySelector('#setBossKey');
+    const tray = card.querySelector('#setTrayEnabled');
+    const closeToTray = card.querySelector('#setCloseToTray');
     const hotkeyBtn = card.querySelector('#bossHotkeyBtn');
     const hotkeyHint = card.querySelector('#bossHotkeyHint');
 
@@ -178,13 +190,21 @@ function _injectWindowCard() {
         if (!api()) return;
         settings.edge_hide_enabled = !!edge.checked;
         settings.boss_key_enabled = !!boss.checked;
+        settings.tray_enabled = !!tray.checked;
+        settings.close_to_tray = !!closeToTray.checked;
+        if (!tray.checked) closeToTray.disabled = true;
+        else closeToTray.disabled = false;
         api().update_settings({
             edge_hide_enabled: settings.edge_hide_enabled,
-            boss_key_enabled: settings.boss_key_enabled
+            boss_key_enabled: settings.boss_key_enabled,
+            tray_enabled: settings.tray_enabled,
+            close_to_tray: settings.close_to_tray
         }).catch(function () {});
     }
     edge.addEventListener('change', save);
     boss.addEventListener('change', save);
+    tray.addEventListener('change', save);
+    closeToTray.addEventListener('change', save);
 
     // ── 快捷键录制 ──
     let capturing = false;
@@ -322,11 +342,18 @@ async function _loadWindowCard() {
     if (!api()) return;
     const edge = document.getElementById('setEdgeHide');
     const boss = document.getElementById('setBossKey');
+    const tray = document.getElementById('setTrayEnabled');
+    const closeToTray = document.getElementById('setCloseToTray');
     if (!edge && !boss) return;
     try {
         const s = await api().get_settings();
         if (edge) edge.checked = s.edge_hide_enabled !== false;
         if (boss) boss.checked = s.boss_key_enabled !== false;
+        if (tray) tray.checked = s.tray_enabled !== false;
+        if (closeToTray) {
+            closeToTray.checked = s.close_to_tray !== false;
+            closeToTray.disabled = s.tray_enabled === false;
+        }
         settings.boss_hotkey = s.boss_hotkey || 'F11';
         const card = document.getElementById('windowCard');
         if (card && card._setHotkeyValue) card._setHotkeyValue(settings.boss_hotkey);

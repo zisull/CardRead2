@@ -307,6 +307,17 @@ class NotesMixin:
             win._programmatic_close = True
             threading.Timer(0.15, lambda w=win: _safe_destroy(w)).start()
 
+    def start_note_window_drag(self, note_id: str) -> bool:
+        from src.web.native_window import support, start_drag
+        with self._windows_lock:
+            win = self._note_editor_windows.get(note_id) or self._note_viewer_windows.get(note_id)
+        if win is None or not support(win).get('drag'):
+            return False
+        return start_drag(win)
+
+    def finish_note_window_drag(self, note_id: str) -> bool:
+        return True
+
     def move_note_window(self, note_id: str, dx: int, dy: int) -> bool:
         try:
             with self._windows_lock:
