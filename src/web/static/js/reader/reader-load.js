@@ -17,7 +17,10 @@
                 $el.bookTitle.textContent = '📖 ' + (bookName.length > 10 ? bookName.slice(0,10)+'…' : bookName);
                 currentChapter = displayData.current_chapter;
                 chapterCount = displayData.chapter_count;
-                chapters = displayData.chapters;
+                chapters = displayData.chapters || [];
+                chapterWords = chapters.map(ch => Math.max(0, parseInt(ch.words, 10) || 0));
+                totalWords = Math.max(0, parseInt(displayData.total_words, 10) || 0);
+                buildWordOffsets();
                 savedPosition = displayData.scroll_percent || 0;
                 if (displayData.settings) readerSettings = displayData.settings;
                 _lastAppliedSettings = {};
@@ -86,6 +89,7 @@
                         hideLoading();
                     }, 200);
                 } else {
+                    updateProgress();
                     hideLoading();
                 }
             } catch (e) {

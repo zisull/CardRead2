@@ -1,5 +1,8 @@
 // 目录渲染与过滤、章节信息、进度更新、翻页动画（由 reader.js 拆分）
 
+        let _tocEntries = [];
+        let _tocRenderKey = '';
+
         function filterToc() {
             const query = (document.getElementById('tocSearch').value || '').toLowerCase();
             const items = document.getElementById('tocList').children;
@@ -11,41 +14,87 @@
                 items[i].style.display = match ? '' : 'none';
                 if (match) visibleCount++;
             }
-            document.getElementById('tocCount').textContent = visibleCount + '章';
+            document.getElementById('tocCount').textContent = query
+                ? (visibleCount + '项')
+                : (chapters.length + '章');
         }
 
-        function renderToc() {
-            const el = document.getElementById('tocList');
-            document.getElementById('tocCount').textContent = chapters.length + '章';
-            const items = el.children;
-            if (items.length === chapters.length) {
-                for (let i = 0; i < items.length; i++) {
-                    const item = items[i];
-                    const isActive = i === currentChapter;
-                    if (isActive && !item.classList.contains('active')) {
-                        item.classList.add('active');
-                        if (!item.querySelector('.toc-indicator')) {
-                            const ind = document.createElement('div');
-                            ind.className = 'toc-indicator';
-                            item.prepend(ind);
-                        }
-                        item.querySelector('.toc-ch-title').style.color = '#fff';
-                    } else if (!isActive && item.classList.contains('active')) {
-                        item.classList.remove('active');
-                        const ind = item.querySelector('.toc-indicator');
-                        if (ind) ind.remove();
-                        item.querySelector('.toc-ch-title').style.color = '';
-                    }
+        function buildTocEntries() {
+            const entries = [];
+            for (let i = 0; i < chapters.length; i++) {
+                const ch = chapters[i] || {};
+                entries.push({
+                    chapter: i,
+                    level: ch.level || 1,
+                    title: ch.title || ('第' + (i + 1) + '章'),
+                    preview: ch.preview || '',
+                    anchor: '',
+                    isChapter: true,
+                });
+                const headings = ch.headings || [];
+                for (let j = 0; j < headings.length; j++) {
+                    const h = headings[j];
+                    entries.push({
+                        chapter: i,
+                        level: h.level || 2,
+                        title: h.title || '',
+                        preview: '',
+                        anchor: h.anchor || '',
+                        isChapter: false,
+                    });
                 }
-            } else {
-                el.innerHTML = chapters.map((ch, i) => {
-                    const lvl = (ch.level && ch.level > 1) ? ' toc-level-' + ch.level : '';
-                    return '<div class="toc-item' + lvl + ' ' + (i === currentChapter ? 'active' : '') + '" onclick="gotoChapter(' + i + ')">' +
-                    (i === currentChapter ? '<div class="toc-indicator"></div>' : '') +
-                    '<div class="toc-ch-title">' + escapeHtml(ch.title) + '</div>' +
-                    '<div class="toc-ch-preview">' + escapeHtml(ch.preview) + '</div></div>';
-                }).join('');
             }
+            return entries;
+        }
+
+        function renderToc(force) {
+            const el = document.getElementById('tocList');
+            if (!el) return;
+            document.getElementById('tocCount').textContent = chapters.length + '章';
+            const entries = buildTocEntries();
+            const key = entries.length + ':' + chapters.length;
+            if (force || key !== _tocRenderKey || el.children.length !== entries.length) {
+                _tocEntries = entries;
+                _tocRenderKey = key;
+                el.innerHTML = entries.map((entry, idx) => {
+                    const lvl = Math.max(1, Math.min(6, entry.level || 1));
+                    const cls = 'toc-item toc-level-' + lvl + (entry.isChapter ? '' : ' toc-sub');
+                    const handler = entry.isChapter
+                        ? 'gotoChapter(' + entry.chapter + ')'
+                        : 'gotoHeading(' + entry.chapter + ',\'' + entry.anchor + '\')';
+                    return '<div class="' + cls + '" data-toc-idx="' + idx + '" onclick="' + handler + '">' +
+                        '<div class="toc-ch-title">' + escapeHtml(entry.title) + '</div>' +
+                        (entry.preview ? '<div class="toc-ch-preview">' + escapeHtml(entry.preview) + '</div>' : '') +
+                        '</div>';
+                }).join('');
+            } else {
+                _tocEntries = entries;
+            }
+            updateTocActive();
+        }
+
+        function updateTocActive() {
+            const el = document.getElementById('tocList');
+            if (!el || !_tocEntries.length) return;
+            const items = el.children;
+            for (let i = 0; i < items.length && i < _tocEntries.length; i++) {
+                const entry = _tocEntries[i];
+                items[i].classList.toggle('active', entry.isChapter && entry.chapter === currentChapter);
+                items[i].classList.toggle('toc-sec-active',
+                    !entry.isChapter && !!currentSectionAnchor && entry.anchor === currentSectionAnchor);
+            }
+        }
+
+        async function gotoHeading(chapter, anchor) {
+            saveLastReadPos();
+            await scrollToChapter(chapter);
+            const target = document.querySelector('[data-sec="' + anchor + '"]');
+            if (target) $el.readerContent.scrollTop = target.offsetTop - 10;
+            currentChapter = chapter;
+            renderToc();
+            updateChapterInfo();
+            updateProgress();
+            toggleToc();
         }
 
         function updateChapterInfo() {
@@ -59,10 +108,12 @@
         }
         let _progressSaveTimer = null;
         function updateProgress() {
-            if (chapterCount <= 0) { $el.progressInfo.textContent = '0%'; return; }
+            if (chapterCount <= 0) {
+                if ($el.progressInfo) $el.progressInfo.textContent = '0%';
+                return;
+            }
             const ratio = getChapterRatio();
-            const pct = Math.min(100, Math.round(((currentChapter + ratio) / chapterCount) * 100));
-            $el.progressInfo.textContent = (currentChapter + 1) + '/' + chapterCount + '章 ' + pct + '%';
+            updateHud(ratio);
             if (bookName) {
                 clearTimeout(_progressSaveTimer);
                 _progressSaveTimer = setTimeout(() => {

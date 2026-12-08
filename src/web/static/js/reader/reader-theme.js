@@ -70,10 +70,12 @@
 
         let _cachedAnchors = null;
         let _cachedLineHeight = 0;
+        let _sectionMarks = null;
 
         function invalidateCache() {
             _cachedAnchors = null;
             _cachedLineHeight = 0;
+            _sectionMarks = null;
             _tocPreviewsLoaded = false;
         }
 

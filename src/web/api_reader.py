@@ -8,7 +8,7 @@ import re
 import sys
 import threading
 from contextlib import suppress
-from html import escape as html_escape
+from html import escape as html_escape, unescape as html_unescape
 from typing import Any, Dict, List
 
 from loguru import logger
@@ -19,6 +19,65 @@ from src.utils.file_utils import get_bundle_base_path
 from src.utils.text_parser import TextParser
 from src.web.api_helpers import _detect_chapter_level, _validate_book_name, ErrorCode
 from src.web.webview_tweaks import enable_native_context_menu
+
+
+_HEADING_TAG_RE = re.compile(r'<h([1-6])([^>]*)>(.*?)</h\1>', re.IGNORECASE | re.DOTALL)
+_INLINE_TAG_RE = re.compile(r'<[^>]+>')
+_HEADING_ID_ATTR_RE = re.compile(r'\bid\s*=', re.IGNORECASE)
+_HEADING_CH_ATTR_RE = re.compile(r'\bdata-chapter\s*=', re.IGNORECASE)
+
+
+def _heading_title(inner: str) -> str:
+    """从标题标签内部的 HTML 片段提取纯文本"""
+    text = _INLINE_TAG_RE.sub('', inner or '')
+    return re.sub(r'\s+', ' ', html_unescape(text)).strip()
+
+
+def _heading_anchor(chapter: int, order: int) -> str:
+    return f'sec-{chapter}-{order}'
+
+
+def _annotate_headings(html: str, chapter: int) -> str:
+    """给 h1~h6 补上稳定锚点，供 HUD 与目录共同定位"""
+    if not html:
+        return html
+    counter = [0]
+
+    def replace(match):
+        level, attrs, inner = match.group(1), match.group(2), match.group(3)
+        order = counter[0]
+        counter[0] += 1
+        anchor = _heading_anchor(chapter, order)
+        attrs = attrs or ''
+        if not _HEADING_ID_ATTR_RE.search(attrs):
+            attrs = f' id="{anchor}"' + attrs
+        if not _HEADING_CH_ATTR_RE.search(attrs):
+            attrs += f' data-chapter="{chapter}"'
+        return f'<h{level}{attrs} data-sec="{anchor}">{inner}</h{level}>'
+
+    return _HEADING_TAG_RE.sub(replace, html)
+
+
+def _extract_headings(html: str, chapter: int) -> List[Dict[str, Any]]:
+    """按 DOM 顺序提取章节内标题，锚点规则与 _annotate_headings 一致"""
+    headings = []
+    if not html:
+        return headings
+    for order, match in enumerate(_HEADING_TAG_RE.finditer(html)):
+        title = _heading_title(match.group(3))
+        if title:
+            headings.append({
+                'level': int(match.group(1)),
+                'title': title,
+                'anchor': _heading_anchor(chapter, order),
+            })
+    return headings
+
+
+def _same_heading_text(a: str, b: str) -> bool:
+    """忽略空白与大小写比较标题，避免章标题在小节目录里重复出现"""
+    norm = lambda value: re.sub(r'\s+', '', value or '').lower()
+    return norm(a) == norm(b)
 
 
 class ReaderMixin:
@@ -172,6 +231,48 @@ class ReaderMixin:
     def get_current_book_name(self) -> str:
         return self._current_book or ''
 
+    def _get_reader_meta(self, engine) -> Dict[str, Any]:
+        """章节字数与标题锚点
+
+        目录和阅读 HUD 都从这里取同一份锚点数据。结果缓存在引擎实例上，
+        避免窗口重新聚焦（refreshFromMain）时反复扫描全书。
+        """
+        count = engine.chapter_count
+        cached = getattr(engine, '_reader_meta', None)
+        if isinstance(cached, dict) and cached.get('chapter_count') == count:
+            return cached
+
+        chapters_meta = []
+        total_words = 0
+        for i in range(count):
+            title = engine.get_chapter_title(i)
+            content = engine.get_chapter_content(i) or ''
+            words = TextParser.count_characters(content)
+            total_words += words
+            html = engine.chapter_parser.get_chapter_html(i) or ''
+            headings = _extract_headings(html, i)
+            level = headings[0]['level'] if headings else _detect_chapter_level(title)
+            nested = headings
+            if headings and _same_heading_text(headings[0]['title'], title):
+                nested = headings[1:]
+            chapters_meta.append({
+                'title': title,
+                'level': level,
+                'words': words,
+                'headings': nested,
+            })
+
+        meta = {
+            'chapter_count': count,
+            'total_words': total_words,
+            'chapters': chapters_meta,
+        }
+        try:
+            engine._reader_meta = meta
+        except Exception:
+            pass
+        return meta
+
     def _get_book_display_data(self, book_name: str) -> Dict[str, Any]:
         with self._engines_lock:
             if book_name not in self._reading_engines:
@@ -179,7 +280,7 @@ class ReaderMixin:
             engine = self._reading_engines[book_name]
             progress_data = self._data_store.get_progress(book_name)
             chapter_count = engine.chapter_count
-            chapter_titles = [engine.get_chapter_title(i) for i in range(chapter_count)]
+            meta = self._get_reader_meta(engine)
             content = engine.get_current_content()
             html = engine.get_current_html()
             chapter_title = engine.get_chapter_title()
@@ -194,7 +295,8 @@ class ReaderMixin:
             'html': html,
             'current_chapter': current_chapter,
             'chapter_count': chapter_count,
-            'chapters': [{'title': t, 'preview': '', 'level': _detect_chapter_level(t)} for t in chapter_titles],
+            'total_words': meta['total_words'],
+            'chapters': meta['chapters'],
             'scroll_percent': scroll_percent if scroll_percent > 0 else 0,
             'settings': {
                 'font_family': all_settings.get('font_family', DEFAULT_SETTINGS['font_family']),
@@ -249,13 +351,13 @@ class ReaderMixin:
                 title = engine.get_chapter_title(i)
                 anchor = f'<div class="ch-anchor" data-chapter="{i}" id="ch-{i}"></div>'
                 if html:
-                    parts.append(anchor + html)
+                    parts.append(anchor + _annotate_headings(html, i))
                 else:
                     content = engine.get_chapter_content(i)
                     header = f'<h2 class="ch-title" data-chapter="{i}">{title}</h2>'
                     generated = header + self._build_txt_html(content)
                     engine.chapter_parser.set_chapter_html(i, generated)
-                    parts.append(anchor + generated)
+                    parts.append(anchor + _annotate_headings(generated, i))
             return {
                 'success': True,
                 'html': '\n<hr class="ch-sep">\n'.join(parts),
@@ -444,11 +546,16 @@ class ReaderMixin:
                 if book_name not in self._reading_engines:
                     return []
                 engine = self._reading_engines[book_name]
+                meta = self._get_reader_meta(engine)
                 result = []
                 for i in range(engine.chapter_count):
                     title = engine.get_chapter_title(i)
                     preview = TextParser.get_chapter_preview(engine.get_chapter_content(i) or '')
-                    result.append({'title': title, 'preview': preview, 'level': _detect_chapter_level(title)})
+                    result.append({
+                        'title': title,
+                        'preview': preview,
+                        'level': meta['chapters'][i]['level'],
+                    })
                 self._preview_cache[book_name] = result
                 return result
         except Exception as e:

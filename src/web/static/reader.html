@@ -41,10 +41,19 @@
         <div class="bottom-bar">
             <span id="timeInfo"></span>
             <span class="spacer"></span>
-            <span style="margin-left:4px;display:none;" id="progressInfo">0%</span>
             <button class="nav-btn" id="prevBtn" onclick="prevChapter()" title="上一章">‹</button>
             <span id="chapterInfo" onclick="toggleToc()" style="cursor:pointer;" title="点击打开/关闭目录"></span>
             <button class="nav-btn" id="nextBtn" onclick="nextChapter()" title="下一章">›</button>
+        </div>
+        <div class="progress-hud" id="progressHud">
+            <div class="hud-main" id="hudMain" onclick="toggleHudSlider(event)" title="点击固定滑杆，拖动跳转">
+                <span class="hud-title" id="hudTitle">当前章节</span>
+                <span class="hud-pct" id="progressInfo">0%</span>
+                <span class="hud-chapter" id="hudChapter">1/1章</span>
+            </div>
+            <div class="hud-slider-wrap" onclick="event.stopPropagation()">
+                <input type="range" id="hudSlider" min="0" max="1000" value="0" aria-label="阅读进度" oninput="previewHudSeek(this.value)" onchange="commitHudSeek(this.value)">
+            </div>
         </div>
     </div>
 

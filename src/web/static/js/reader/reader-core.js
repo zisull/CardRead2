@@ -4,6 +4,11 @@
         let currentChapter = 0;
         let chapterCount = 0;
         let chapters = [];
+        // 全局进度按字数加权：每章字数与全书字数由后端一次返回
+        let chapterWords = [];
+        let totalWords = 0;
+        let wordOffsets = [];
+        let currentSectionAnchor = null;
         let autoReadSpeed = 0;
         let autoReadTimer = null;
         let autoReadBadgeTimer = null;
@@ -32,6 +37,10 @@
             bookTitle: null,
             progressInfo: null,
             chapterInfo: null,
+            progressHud: null,
+            hudTitle: null,
+            hudChapter: null,
+            hudSlider: null,
             timeInfo: null,
             tocPanel: null,
             bmPanel: null,
@@ -56,6 +65,10 @@
             $el.bookTitle = document.getElementById('bookTitle');
             $el.progressInfo = document.getElementById('progressInfo');
             $el.chapterInfo = document.getElementById('chapterInfo');
+            $el.progressHud = document.getElementById('progressHud');
+            $el.hudTitle = document.getElementById('hudTitle');
+            $el.hudChapter = document.getElementById('hudChapter');
+            $el.hudSlider = document.getElementById('hudSlider');
             $el.timeInfo = document.getElementById('timeInfo');
             $el.tocPanel = document.getElementById('tocPanel');
             $el.bmPanel = document.getElementById('bmPanel');
@@ -69,6 +82,7 @@
 
             await Promise.all([loadTheme(), loadShortcutSettings(), loadBookData()]);
             loadCustomFonts();
+            setupProgressHud();
             setupScrollTracking();
             setupKeyboard();
             setupContextMenu();
