@@ -37,6 +37,7 @@ EXPECTED_SCRIPTS = [
     'js/common/notes.js',
     'js/common/partials.js',
     'js/common/settings-cards.js',
+    'js/common/backup-sync.js',
     'js/shared/theme-physics.js',
     'js/shared/virtual-scroll.js',
 ]
