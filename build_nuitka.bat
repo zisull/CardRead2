@@ -62,6 +62,10 @@ python -m nuitka ^
     --include-package=bs4 ^
     --include-package=lxml ^
     --include-package=mistune ^
+    --include-package=pypdfium2 ^
+    --include-package-data=pypdfium2 ^
+    --include-package=PIL ^
+    --include-package-data=PIL ^
     --include-package=pypinyin ^
     --include-package-data=pypinyin ^
     --include-module=clr ^

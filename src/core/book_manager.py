@@ -14,7 +14,9 @@ from src.models.book import Book
 from src.parsers.parser_factory import get_parser_for_file
 from src.utils.text_parser import TextParser
 from src.utils.encoding import EncodingDetector
-from src.config import SCAN_SAMPLE_SIZE
+from src.config import (
+    PDF_EXTENSIONS, PRESERVED_BOOK_EXTENSIONS, SCAN_SAMPLE_SIZE, SUPPORTED_EXTENSIONS,
+)
 
 
 class BookManager:
@@ -84,7 +86,7 @@ class BookManager:
                 logger.debug(f"[导入] 忽略解析器噪声标题: {parsed_title}")
 
             # 计算目标路径
-            if ext in ('.epub', '.md', '.markdown', '.mobi', '.pdb'):
+            if ext in PRESERVED_BOOK_EXTENSIONS:
                 dest_path = str(Path(self.books_dir) / (book_name + ext))
             else:
                 dest_path = str(Path(self.books_dir) / (book_name + ".txt"))
@@ -109,7 +111,7 @@ class BookManager:
                 dest_path = str(parent / f"{stem}_{counter}{suffix}")
 
             # 复制或写入文件
-            if ext in ('.epub', '.md', '.markdown', '.mobi', '.pdb'):
+            if ext in PRESERVED_BOOK_EXTENSIONS:
                 shutil.copy2(abs_file_path, dest_path)
             else:
                 with open(dest_path, 'w', encoding='utf-8') as f:
@@ -340,7 +342,19 @@ class BookManager:
             return self._lightweight_scan_epub(filepath)
         if ext in ('.mobi', '.pdb'):
             return self._lightweight_scan_mobi(filepath)
+        if ext in PDF_EXTENSIONS:
+            return self._lightweight_scan_pdf(filepath)
         return self._lightweight_scan_text(filepath, file_size, ext)
+
+    def _lightweight_scan_pdf(self, filepath: str) -> dict:
+        """PDF 只取页数与采样字数，不把全书拆成文本章节"""
+        from src.parsers.pdf_parser import PdfParser
+        meta = PdfParser.inspect_file(filepath)
+        return {
+            'encoding': 'binary',
+            'chapter_count': max(1, int(meta.get('page_count') or 1)),
+            'word_count': int(meta.get('word_count') or 0),
+        }
 
     def _lightweight_scan_mobi(self, filepath: str) -> dict:
         """轻量扫描 MOBI 文件元数据"""
@@ -449,7 +463,7 @@ class BookManager:
             logger.warning(f"[扫描] 目录不存在: {self.books_dir}")
             return 0
 
-        supported_exts = {'.txt', '.text', '.log', '.md', '.markdown', '.epub', '.mobi', '.pdb'}
+        supported_exts = SUPPORTED_EXTENSIONS
         existing_paths = set()
         if self.data_store:
             for book_data in self.data_store.get_books():

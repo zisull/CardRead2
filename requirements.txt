@@ -25,6 +25,10 @@ lxml
 # MOBI解析（KindleUnpack封装版）
 mobi
 
+# PDF解析与页面渲染（pypdfium2: Apache-2.0/BSD-3-Clause，Pillow: MIT-CMU）
+pypdfium2>=5.0
+Pillow>=10.0
+
 # Markdown解析
 mistune
 

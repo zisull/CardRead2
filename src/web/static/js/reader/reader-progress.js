@@ -1,6 +1,7 @@
 // 章节跳转、进度保存与恢复、当前章节识别（由 reader.js 拆分）
 
         async function scrollToChapter(ch, fromTTS) {
+            if (isPdfMode) { pdfGotoPage(ch, 0); return; }
             // 手动换章时停止朗读，避免声音还停在上一章
             if (!fromTTS && _ttsActive) stopTTS();
             const anchor = document.getElementById('ch-' + ch);
@@ -39,6 +40,15 @@
 
         function saveLastReadPos() {
             if (chapterCount <= 0) return;
+            if (isPdfMode) {
+                _lastReadPos = {
+                    page: pdfCurrentPage,
+                    ratio: pdfPageRatio,
+                    title: pdfTitleForPage(pdfCurrentPage) || ('第 ' + (pdfCurrentPage + 1) + ' 页')
+                };
+                updateLastReadBtn();
+                return;
+            }
             const ratio = getChapterRatio();
             _lastReadPos = {
                 chapter: currentChapter,
@@ -54,6 +64,11 @@
             const target = _lastReadPos;
             _lastReadPos = null;
             updateLastReadBtn();
+            if (isPdfMode) {
+                pdfGotoPage(target.page, target.ratio || 0);
+                showToast('已返回: ' + target.title);
+                return;
+            }
             await scrollToChapter(target.chapter);
             const anchor = document.getElementById('ch-' + target.chapter);
             if (anchor) {
@@ -88,6 +103,7 @@
         }
 
         function detectCurrentChapter() {
+            if (isPdfMode) { detectPdfPage(); return; }
             const anchors = getAnchors();
             if (anchors.length === 0) return;
             const scrollTop = $el.readerContent.scrollTop + 80;
@@ -235,6 +251,12 @@
 
         async function seekToPercent(pct) {
             if (chapterCount <= 0) return;
+            if (isPdfMode) {
+                const pos = pct / 100 * pdfPageCount;
+                const page = Math.min(pdfPageCount - 1, Math.floor(pos));
+                pdfGotoPage(page, Math.max(0, Math.min(1, pos - page)));
+                return;
+            }
             let targetChapter = 0;
             let ratio = pct / 100;
             if (totalWords > 0 && wordOffsets.length > 1) {
@@ -271,6 +293,7 @@
 
         function updateHud(ratio) {
             if (!$el.progressHud) return;
+            if (isPdfMode) { updatePdfHud(ratio); return; }
             const pct = getGlobalPercent(ratio);
             const pctText = Math.round(pct) + '%';
             let title = '';

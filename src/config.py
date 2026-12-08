@@ -55,8 +55,22 @@ SAVE_DELAY_SECONDS = 5.0  # 延迟保存时间（秒）
 # 只在关书时结算的话，中途崩溃/强退会丢掉整段时长
 READING_FLUSH_INTERVAL = 300
 
-# 支持的文件格式
-SUPPORTED_EXTENSIONS = {'.txt', '.text', '.log', '.md', '.markdown', '.epub', '.mobi', '.pdb'}
+# 支持的文件格式（唯一白名单）
+#
+# 导入、拖放、目录扫描、文件对话框都只从这里取扩展名，避免新增格式时
+# 在 book_manager / api_books / 前端各写一份而漏改。
+TEXT_EXTENSIONS = {'.txt', '.text', '.log'}
+MARKDOWN_EXTENSIONS = {'.md', '.markdown'}
+EPUB_EXTENSIONS = {'.epub'}
+MOBI_EXTENSIONS = {'.mobi', '.pdb'}
+PDF_EXTENSIONS = {'.pdf'}
+
+SUPPORTED_EXTENSIONS = (TEXT_EXTENSIONS | MARKDOWN_EXTENSIONS |
+                        EPUB_EXTENSIONS | MOBI_EXTENSIONS | PDF_EXTENSIONS)
+
+# 导入时原样保存的格式；其余文本格式会转码成 UTF-8 TXT 存档
+PRESERVED_BOOK_EXTENSIONS = (MARKDOWN_EXTENSIONS | EPUB_EXTENSIONS |
+                             MOBI_EXTENSIONS | PDF_EXTENSIONS)
 
 # 默认主题
 DEFAULT_THEME = '深渊'

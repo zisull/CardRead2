@@ -14,7 +14,7 @@
                 const searchInput = document.getElementById('tocSearch');
                 if (searchInput) { searchInput.value = ''; filterToc(); }
             }
-            if ($el.tocPanel.classList.contains('active') && !_tocPreviewsLoaded) {
+            if ($el.tocPanel.classList.contains('active') && !_tocPreviewsLoaded && !isPdfMode) {
                 _tocPreviewsLoaded = true;
                 try {
                     const previews = await api().get_chapter_previews(bookName);
