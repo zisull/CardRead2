@@ -436,6 +436,36 @@ class DataStore:
         """检查书籍是否存在"""
         return self.db_store.has_book(name)
 
+    # ==================== 书籍标签（代理到 db_store） ====================
+
+    def get_tags(self) -> List[Dict[str, Any]]:
+        """获取全部标签及书籍数量"""
+        return self.db_store.get_tags()
+
+    def create_tag(self, name: str, color: str = '') -> Optional[Dict[str, Any]]:
+        """新建标签"""
+        return self.db_store.create_tag(name, color)
+
+    def update_tag(self, tag_id: int, name: str, color: str = '') -> bool:
+        """更新标签"""
+        return self.db_store.update_tag(tag_id, name, color)
+
+    def delete_tag(self, tag_id: int) -> bool:
+        """删除标签"""
+        return self.db_store.delete_tag(tag_id)
+
+    def get_book_tags_map(self) -> Dict[str, List[Dict[str, Any]]]:
+        """获取全部书籍的标签映射"""
+        return self.db_store.get_book_tags_map()
+
+    def get_book_tags(self, book_name: str) -> List[Dict[str, Any]]:
+        """获取单本书的标签"""
+        return self.db_store.get_book_tags(book_name)
+
+    def set_book_tags(self, book_name: str, tag_ids: List[int]) -> bool:
+        """覆盖式设置书籍标签"""
+        return self.db_store.set_book_tags(book_name, tag_ids)
+
     # ==================== 书签操作（代理到 db_store） ====================
 
     def get_bookmarks(self, book_name: str) -> List[Dict[str, Any]]:

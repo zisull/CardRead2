@@ -39,30 +39,41 @@ function getFilteredBooks() {
     const formatEl = document.getElementById('filterFormat');
     const progressEl = document.getElementById('filterProgress');
     const sortEl = document.getElementById('sortBy');
+    const tagEl = document.getElementById('filterTag');
+    const favEl = document.getElementById('favFilter');
     const query = (searchEl ? searchEl.value : '').toLowerCase();
     const formatFilter = (formatEl ? formatEl.value : '').toUpperCase();
     const progressFilter = progressEl ? progressEl.value : '';
+    const tagFilter = tagEl ? tagEl.value : '';
+    const favoriteOnly = !!(favEl && favEl.classList.contains('active'));
     const sortBy = (sortEl ? sortEl.value : '') || 'recent';
 
     const filtered = books.filter(b => {
         if (query) {
             // 匹配 name/display_name（原逻辑，不分大小写）
             const nameMatch = b.name.toLowerCase().includes(query) || (b.display_name || '').toLowerCase().includes(query);
+            // 匹配作者（书库增强字段）
+            const authorMatch = (b.author || '').toLowerCase().includes(query);
             // 匹配拼音首字母（如「射雕英雄传」→ SDYXZ，输入 sdyxz 可命中）
             const initials = (b.pinyin_initials || '').toLowerCase();
             const initialsMatch = initials && initials.includes(query);
             // 匹配全拼音（如「射雕英雄传」→ shediaoyingxiongzhuan，输入 shediao 可命中）
             const fullPinyin = (b.pinyin_full || '').toLowerCase();
             const fullPinyinMatch = fullPinyin && fullPinyin.includes(query);
-            if (!nameMatch && !initialsMatch && !fullPinyinMatch) return false;
+            if (!nameMatch && !authorMatch && !initialsMatch && !fullPinyinMatch) return false;
         }
         if (formatFilter && (b.format || 'TXT').toUpperCase() !== formatFilter) return false;
+        if (favoriteOnly && !b.is_favorite) return false;
+        if (tagFilter) {
+            const tagIds = b.tag_ids || [];
+            if (tagIds.indexOf(Number(tagFilter)) === -1) return false;
+        }
         if (progressFilter) {
-            const pctStr = b.progress || '未读';
-            const pctNum = parseInt(pctStr) || 0;
-            if (progressFilter === 'unread' && pctNum > 0) return false;
-            if (progressFilter === 'reading' && (pctNum <= 0 || pctNum >= 100)) return false;
-            if (progressFilter === 'done' && pctNum < 100) return false;
+            // 手动状态优先；auto 时后端已按进度折算成 unread/reading/finished
+            const status = b.status || 'unread';
+            if (progressFilter === 'unread' && status !== 'unread') return false;
+            if (progressFilter === 'reading' && status !== 'reading') return false;
+            if (progressFilter === 'done' && status !== 'finished') return false;
         }
         return true;
     });
@@ -152,24 +163,24 @@ function showContextMenu(e, name) {
     e.preventDefault();
     contextMenuBook = name;
     const m = document.getElementById('contextMenu');
-    
-    // 计算菜单位置，确保不超出屏幕
+    m.classList.add('active');
+
+    // 菜单项会随书库增强增减，位置按实际尺寸计算，避免超出屏幕
     var x = e.clientX;
     var y = e.clientY;
-    var menuWidth = 180;
-    var menuHeight = 340;
-    
+    var menuWidth = m.offsetWidth || 180;
+    var menuHeight = m.offsetHeight || 340;
+
     if (x + menuWidth > window.innerWidth) {
         x = window.innerWidth - menuWidth - 10;
     }
     if (y + menuHeight > window.innerHeight) {
         y = window.innerHeight - menuHeight - 10;
     }
-    
+
     m.style.left = x + 'px';
     m.style.top = y + 'px';
-    m.classList.add('active');
-    
+
     // 更新菜单项状态
     var book = books.find(b => b.name === name);
     if (book) {
@@ -177,6 +188,8 @@ function showContextMenu(e, name) {
         if (progressItem) {
             progressItem.style.display = book.progress === '100%' ? 'none' : '';
         }
+        var favItem = document.getElementById('menuFav');
+        if (favItem) favItem.textContent = book.is_favorite ? '★ 取消收藏' : '☆ 收藏';
     }
 }
 function hideContextMenu() { document.getElementById('contextMenu').classList.remove('active'); contextMenuBook = null; }
@@ -260,6 +273,10 @@ function showBookDetailFromContext() {
     const wordCount = escapeHtml(book.word_count_text || '0');
     const lastRead = escapeHtml(book.last_read ? _fmtTimeDetail(book.last_read) : '尚未阅读');
     const progress = escapeHtml(book.progress || '未读');
+    const author = escapeHtml(book.author || '未填写');
+    const status = escapeHtml(book.status_label || '未读');
+    const favorite = book.is_favorite ? '★ 已收藏' : '未收藏';
+    const tagsText = escapeHtml((book.tags || []).map(t => t.name).join('、') || '无');
     const body = document.getElementById('detailBody');
     body.innerHTML =
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">文件名</span><span>' + fileName + '</span></div>' +
@@ -267,6 +284,10 @@ function showBookDetailFromContext() {
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">格式</span><span>' + format + '</span></div>' +
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">章节数</span><span>' + chapters + '</span></div>' +
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">总字数</span><span>' + wordCount + '</span></div>' +
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">作者</span><span>' + author + '</span></div>' +
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">阅读状态</span><span>' + status + '</span></div>' +
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">收藏</span><span>' + favorite + '</span></div>' +
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">标签</span><span>' + tagsText + '</span></div>' +
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">最后阅读</span><span>' + lastRead + '</span></div>' +
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--fg2);">阅读进度</span><span>' + progress + '</span></div>';
     document.getElementById('detailTitle').textContent = displayName + ' — 详情';

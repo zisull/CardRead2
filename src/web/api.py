@@ -86,6 +86,7 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, AnnotationsMixin, ThemesMixin,
         self._books_cache_dirty = True
         self._cached_stats_from_books: Optional[Dict[str, Any]] = None
         self._cover_cache: LRUCache[str] = LRUCache(capacity=COVER_CACHE_CAPACITY)
+        self._custom_cover_cache: Dict[str, tuple] = {}
         self._all_themes_cache: Optional[List[Dict[str, Any]]] = None
 
         # 初始化搜索索引

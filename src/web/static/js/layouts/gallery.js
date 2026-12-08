@@ -50,20 +50,20 @@ function _renderGridView(el, filtered) {
     el.innerHTML = filtered.map(function(b) {
         var pctNum = parseInt(b.progress) || 0;
         var [c1, c2] = getBookColor(b.name);
-        var ch = b.cover_char || '?';
+        var ch = bookIconText(b);
         var pctStr = b.progress || '未读';
         var pColor = 'hsl(' + (180 + pctNum * 1.5) + ',88%,55%)';
         var meta = (b.word_count_text || '') + ' · ' + (b.chapters || 0) + '章';
-        var status = pctNum >= 100 ? 'COMPLETE' : pctNum === 0 ? 'PENDING' : 'ACTIVE';
-        var statusColor = pctNum >= 100 ? 'var(--success)' : pctNum === 0 ? 'var(--warning)' : 'var(--accent)';
+        var status = bookStatusUpper(b);
+        var statusColor = bookStatusColor(b);
 
         return '<div class="sd-card" data-book-name="' + escapeAttr(b.name) + '">' +
             '<div class="sd-card-top">' +
-            '<div class="sd-card-hex" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + ch + '</div>' +
-            '<div class="sd-card-name">' + escapeHtml(b.display_name || b.name) + '</div>' +
+            '<div class="sd-card-hex" style="' + bookCoverStyle(b, c1, c2) + '">' + ch + '</div>' +
+            '<div class="sd-card-name">' + escapeHtml(b.display_name || b.name) + bookBadgesHtml(b) + '</div>' +
             '<div class="sd-card-pct" style="color:' + pColor + '">' + pctStr + '</div>' +
             '</div>' +
-            '<div class="sd-card-meta">' + escapeHtml(meta) + '</div>' +
+            '<div class="sd-card-meta">' + escapeHtml(meta) + bookTagsHtml(b, 2) + '</div>' +
             '<div class="sd-card-bar"><div class="sd-card-bar-fill" style="width:' + pctNum + '%;background:linear-gradient(90deg,var(--accent),var(--accent2))"></div></div>' +
             '<div class="sd-card-data">' +
             '<div class="sd-card-datum">WORDS: <span>' + escapeHtml(b.word_count_text || '') + '</span></div>' +
@@ -91,19 +91,19 @@ function _renderListView(el, filtered) {
         filtered.map(function(b) {
             var pctNum = parseInt(b.progress) || 0;
             var [c1, c2] = getBookColor(b.name);
-            var ch = b.cover_char || '?';
+            var ch = bookIconText(b);
             var pctStr = b.progress || '未读';
             var pColor = 'hsl(' + (180 + pctNum * 1.5) + ',88%,55%)';
-            var status = pctNum >= 100 ? 'DONE' : pctNum === 0 ? 'NEW' : 'ING';
-            var statusBg = pctNum >= 100 ? 'rgba(0,184,148,0.15)' : pctNum === 0 ? 'rgba(253,203,110,0.15)' : 'rgba(var(--accent-rgb,100,150,255),0.15)';
-            var statusColor = pctNum >= 100 ? 'var(--success)' : pctNum === 0 ? 'var(--warning)' : 'var(--accent)';
+            var status = bookStatusShort(b);
+            var statusBg = bookStatusBg(b);
+            var statusColor = bookStatusColor(b);
 
             return '<div class="sd-row" data-book-name="' + escapeAttr(b.name) + '">' +
-                '<div class="sd-row-hex" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + ch + '</div>' +
+                '<div class="sd-row-hex" style="' + bookCoverStyle(b, c1, c2) + '">' + ch + '</div>' +
                 '<div class="sd-row-info">' +
-                    '<div class="sd-row-name">' + escapeHtml(b.display_name || b.name) + '</div>' +
+                    '<div class="sd-row-name">' + escapeHtml(b.display_name || b.name) + bookBadgesHtml(b) + '</div>' +
                     '<div class="sd-row-meta">' + escapeHtml(b.word_count_text || '') + '字 · ' + (b.chapters || 0) + '章 · ' + escapeHtml(b.format || 'TXT') +
-                    '<span class="sd-row-tag" style="background:' + statusBg + ';color:' + statusColor + '">' + status + '</span></div>' +
+                    '<span class="sd-row-tag" style="background:' + statusBg + ';color:' + statusColor + '">' + status + '</span>' + bookTagsHtml(b, 2) + '</div>' +
                 '</div>' +
                 '<div class="sd-row-progress">' +
                     '<div class="sd-row-bar"><div class="fill" style="width:' + pctNum + '%;background:' + pColor + '"></div></div>' +
@@ -153,22 +153,22 @@ function _createSdCard(book) {
     var pctNum = parseInt(book.progress) || 0;
     var colors = getBookColor(book.name);
     var c1 = colors[0], c2 = colors[1];
-    var ch = book.cover_char || '?';
+    var ch = bookIconText(book);
     var pctStr = book.progress || '未读';
     var pColor = 'hsl(' + (180 + pctNum * 1.5) + ',88%,55%)';
     var meta = (book.word_count_text || '') + ' · ' + (book.chapters || 0) + '章';
-    var status = pctNum >= 100 ? 'COMPLETE' : pctNum === 0 ? 'PENDING' : 'ACTIVE';
-    var statusColor = pctNum >= 100 ? 'var(--success)' : pctNum === 0 ? 'var(--warning)' : 'var(--accent)';
+    var status = bookStatusUpper(book);
+    var statusColor = bookStatusColor(book);
     var div = document.createElement('div');
     div.className = 'sd-card' + (book.name === lastOpenedBook ? ' reading' : '');
     div.dataset.bookName = book.name;
     div.innerHTML =
         '<div class="sd-card-top">' +
-        '<div class="sd-card-hex" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + escapeHtml(ch) + '</div>' +
-        '<div class="sd-card-name">' + escapeHtml(book.display_name || book.name) + '</div>' +
+        '<div class="sd-card-hex" style="' + bookCoverStyle(book, c1, c2) + '">' + escapeHtml(ch) + '</div>' +
+        '<div class="sd-card-name">' + escapeHtml(book.display_name || book.name) + bookBadgesHtml(book) + '</div>' +
         '<div class="sd-card-pct" style="color:' + pColor + '">' + escapeHtml(pctStr) + '</div>' +
         '</div>' +
-        '<div class="sd-card-meta">' + escapeHtml(meta) + '</div>' +
+        '<div class="sd-card-meta">' + escapeHtml(meta) + bookTagsHtml(book, 2) + '</div>' +
         '<div class="sd-card-bar"><div class="sd-card-bar-fill" style="width:' + pctNum + '%;background:linear-gradient(90deg,var(--accent),var(--accent2))"></div></div>' +
         '<div class="sd-card-data">' +
         '<div class="sd-card-datum">WORDS: <span>' + escapeHtml(book.word_count_text || '') + '</span></div>' +
@@ -182,21 +182,21 @@ function _createSdRow(book) {
     var pctNum = parseInt(book.progress) || 0;
     var colors = getBookColor(book.name);
     var c1 = colors[0], c2 = colors[1];
-    var ch = book.cover_char || '?';
+    var ch = bookIconText(book);
     var pctStr = book.progress || '未读';
     var pColor = 'hsl(' + (180 + pctNum * 1.5) + ',88%,55%)';
-    var status = pctNum >= 100 ? 'DONE' : pctNum === 0 ? 'NEW' : 'ING';
-    var statusBg = pctNum >= 100 ? 'rgba(0,184,148,0.15)' : pctNum === 0 ? 'rgba(253,203,110,0.15)' : 'rgba(var(--accent-rgb,100,150,255),0.15)';
-    var statusColor = pctNum >= 100 ? 'var(--success)' : pctNum === 0 ? 'var(--warning)' : 'var(--accent)';
+    var status = bookStatusShort(book);
+    var statusBg = bookStatusBg(book);
+    var statusColor = bookStatusColor(book);
     var div = document.createElement('div');
     div.className = 'sd-row' + (book.name === lastOpenedBook ? ' reading' : '');
     div.dataset.bookName = book.name;
     div.innerHTML =
-        '<div class="sd-row-hex" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + escapeHtml(ch) + '</div>' +
+        '<div class="sd-row-hex" style="' + bookCoverStyle(book, c1, c2) + '">' + escapeHtml(ch) + '</div>' +
         '<div class="sd-row-info">' +
-            '<div class="sd-row-name">' + escapeHtml(book.display_name || book.name) + '</div>' +
+            '<div class="sd-row-name">' + escapeHtml(book.display_name || book.name) + bookBadgesHtml(book) + '</div>' +
             '<div class="sd-row-meta">' + escapeHtml(book.word_count_text || '') + '字 · ' + (book.chapters || 0) + '章 · ' + escapeHtml(book.format || 'TXT') +
-            '<span class="sd-row-tag" style="background:' + statusBg + ';color:' + statusColor + '">' + status + '</span></div>' +
+            '<span class="sd-row-tag" style="background:' + statusBg + ';color:' + statusColor + '">' + status + '</span>' + bookTagsHtml(book, 2) + '</div>' +
         '</div>' +
         '<div class="sd-row-progress">' +
             '<div class="sd-row-bar"><div class="fill" style="width:' + pctNum + '%;background:' + pColor + '"></div></div>' +

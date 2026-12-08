@@ -50,16 +50,16 @@ function _renderGridView(el, filtered) {
         const displayName = escapeHtml(b.display_name || b.name);
         const pctNum = parseInt(b.progress) || 0;
         const [c1, c2] = getBookColor(b.name);
-        const ch = escapeHtml(b.cover_char || '?');
+        const ch = escapeHtml(bookIconText(b));
         const pctStr = escapeHtml(b.progress || '未读');
         const pctColor = getProgressColor(pctNum);
         const trackNum = String(i + 1).padStart(2, '0');
         const meta = escapeHtml(b.word_count_text) + '字 · ' + escapeHtml(b.chapters) + '章';
         return '<div class="vn-card" data-book-name="' + escapeAttr(b.name) + '">' +
-            '<div class="vn-card-vinyl"><div class="vn-card-cover" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + ch + '</div></div>' +
+            '<div class="vn-card-vinyl"><div class="vn-card-cover" style="' + bookCoverStyle(b, c1, c2) + '">' + ch + '</div></div>' +
             '<div class="vn-card-track">TRACK ' + trackNum + '</div>' +
-            '<div class="vn-card-name">' + displayName + '</div>' +
-            '<div class="vn-card-meta">' + meta + '</div>' +
+            '<div class="vn-card-name">' + displayName + bookBadgesHtml(b) + '</div>' +
+            '<div class="vn-card-meta">' + meta + bookTagsHtml(b, 2) + '</div>' +
             '<div class="vn-card-pct" style="color:' + pctColor + '">' + pctStr + '</div>' +
             '<div class="vn-card-bar"><div class="vn-card-bar-fill" style="width:' + pctNum + '%;background:' + pctColor + ';"></div></div>' +
             '</div>';
@@ -79,14 +79,14 @@ function _renderListView(el, filtered) {
         const displayName = escapeHtml(b.display_name || b.name);
         const pctNum = parseInt(b.progress) || 0;
         const [c1, c2] = getBookColor(b.name);
-        const ch = escapeHtml(b.cover_char || '?');
+        const ch = escapeHtml(bookIconText(b));
         const pctStr = escapeHtml(b.progress || '未读');
         const pctColor = getProgressColor(pctNum);
         const trackNum = String(i + 1).padStart(2, '0');
         return '<div class="book-row" data-book-name="' + escapeAttr(b.name) + '">' +
-            '<div class="book-icon"><div class="vinyl-inner" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + ch + '</div></div>' +
-            '<div class="book-info"><div class="book-name">' + displayName + '</div>' +
-            '<div class="book-meta">TRACK ' + trackNum + ' · ' + escapeHtml(b.word_count_text) + '字 · ' + escapeHtml(b.chapters) + '章<span class="format-tag">' + escapeHtml(b.format || 'TXT') + '</span></div>' +
+            '<div class="book-icon"><div class="vinyl-inner" style="' + bookCoverStyle(b, c1, c2) + '">' + ch + '</div></div>' +
+            '<div class="book-info"><div class="book-name">' + displayName + bookBadgesHtml(b) + '</div>' +
+            '<div class="book-meta">TRACK ' + trackNum + ' · ' + escapeHtml(b.word_count_text) + '字 · ' + escapeHtml(b.chapters) + '章<span class="format-tag">' + escapeHtml(b.format || 'TXT') + '</span>' + bookTagsHtml(b, 2) + '</div>' +
             '<div class="book-progress-bar"><div class="fill" style="width:' + pctNum + '%;background:' + pctColor + ';"></div></div></div>' +
             '<div class="book-pct">' + pctStr + '</div></div>';
     }).join('');
@@ -131,7 +131,7 @@ function _createVnCard(book) {
     var pctNum = parseInt(book.progress) || 0;
     var colors = getBookColor(book.name);
     var c1 = colors[0], c2 = colors[1];
-    var ch = book.cover_char || '?';
+    var ch = bookIconText(book);
     var pctStr = book.progress || '未读';
     var pctColor = getProgressColor(pctNum);
     var meta = escapeHtml(book.word_count_text) + '字 · ' + escapeHtml(book.chapters) + '章';
@@ -139,10 +139,10 @@ function _createVnCard(book) {
     div.className = 'vn-card' + (book.name === lastOpenedBook ? ' reading' : '');
     div.dataset.bookName = book.name;
     div.innerHTML =
-        '<div class="vn-card-vinyl"><div class="vn-card-cover" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + escapeHtml(ch) + '</div></div>' +
+        '<div class="vn-card-vinyl"><div class="vn-card-cover" style="' + bookCoverStyle(book, c1, c2) + '">' + escapeHtml(ch) + '</div></div>' +
         '<div class="vn-card-track">TRACK</div>' +
-        '<div class="vn-card-name">' + escapeHtml(book.display_name || book.name) + '</div>' +
-        '<div class="vn-card-meta">' + meta + '</div>' +
+        '<div class="vn-card-name">' + escapeHtml(book.display_name || book.name) + bookBadgesHtml(book) + '</div>' +
+        '<div class="vn-card-meta">' + meta + bookTagsHtml(book, 2) + '</div>' +
         '<div class="vn-card-pct" style="color:' + pctColor + '">' + escapeHtml(pctStr) + '</div>' +
         '<div class="vn-card-bar"><div class="vn-card-bar-fill" style="width:' + pctNum + '%;background:' + pctColor + ';"></div></div>';
     return div;
@@ -152,16 +152,16 @@ function _createVnRow(book) {
     var pctNum = parseInt(book.progress) || 0;
     var colors = getBookColor(book.name);
     var c1 = colors[0], c2 = colors[1];
-    var ch = book.cover_char || '?';
+    var ch = bookIconText(book);
     var pctStr = book.progress || '未读';
     var pctColor = getProgressColor(pctNum);
     var div = document.createElement('div');
     div.className = 'book-row' + (book.name === lastOpenedBook ? ' reading' : '');
     div.dataset.bookName = book.name;
     div.innerHTML =
-        '<div class="book-icon"><div class="vinyl-inner" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + escapeHtml(ch) + '</div></div>' +
-        '<div class="book-info"><div class="book-name">' + escapeHtml(book.display_name || book.name) + '</div>' +
-        '<div class="book-meta">' + escapeHtml(book.word_count_text) + '字 · ' + escapeHtml(book.chapters) + '章<span class="format-tag">' + escapeHtml(book.format || 'TXT') + '</span></div>' +
+        '<div class="book-icon"><div class="vinyl-inner" style="' + bookCoverStyle(book, c1, c2) + '">' + escapeHtml(ch) + '</div></div>' +
+        '<div class="book-info"><div class="book-name">' + escapeHtml(book.display_name || book.name) + bookBadgesHtml(book) + '</div>' +
+        '<div class="book-meta">' + escapeHtml(book.word_count_text) + '字 · ' + escapeHtml(book.chapters) + '章<span class="format-tag">' + escapeHtml(book.format || 'TXT') + '</span>' + bookTagsHtml(book, 2) + '</div>' +
         '<div class="book-progress-bar"><div class="fill" style="width:' + pctNum + '%;background:' + pctColor + ';"></div></div></div>' +
         '<div class="book-pct">' + escapeHtml(pctStr) + '</div>';
     return div;
@@ -181,8 +181,7 @@ function updateHero(lastRead) {
             const [c1, c2] = getBookColor(book.name);
             const label = document.querySelector('#heroCover .vinyl-label');
             if (label) {
-                label.style.background = 'linear-gradient(135deg,' + c1 + ',' + c2 + ')';
-                label.textContent = book.cover_char || '?';
+                applyBookCoverToElement(label, book, c1, c2);
             }
             document.getElementById('heroCover').classList.add('spinning');
             document.getElementById('heroTitle').textContent = displayName;

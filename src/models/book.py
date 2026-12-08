@@ -34,6 +34,11 @@ class Book:
     last_modified: Optional[str] = None
     current_encoding: Optional[str] = None
     display_name: Optional[str] = None
+    author: str = ''
+    description: str = ''
+    custom_cover: str = ''
+    is_favorite: bool = False
+    reading_status: str = 'auto'
 
     def __post_init__(self):
         if self.added_time is None:
@@ -59,7 +64,12 @@ class Book:
             word_count=data.get('word_count', 0),
             added_time=data.get('added_time'),
             last_modified=data.get('last_modified'),
-            display_name=data.get('display_name')
+            display_name=data.get('display_name'),
+            author=data.get('author') or '',
+            description=data.get('description') or '',
+            custom_cover=data.get('custom_cover') or '',
+            is_favorite=bool(data.get('is_favorite')),
+            reading_status=data.get('reading_status') or 'auto'
         )
         book.current_encoding = data.get('current_encoding')
         return book
@@ -78,6 +88,11 @@ class Book:
             'word_count': self.word_count,
             'added_time': self.added_time,
             'last_modified': self.last_modified,
+            'author': self.author,
+            'description': self.description,
+            'custom_cover': self.custom_cover,
+            'is_favorite': 1 if self.is_favorite else 0,
+            'reading_status': self.reading_status or 'auto',
         }
         if self.current_encoding:
             result['current_encoding'] = self.current_encoding
