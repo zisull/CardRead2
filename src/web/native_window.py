@@ -1,17 +1,16 @@
-"""原生窗口交互（Windows）：拖动与缩放交给系统
+"""原生窗口交互（Windows）：平滑拖动与缩放
 
-frameless 窗口没有标题栏和边框，pywebview 只能靠前端每帧调
-`move_main_window(dx, dy)`：一次拖动要跨 JS→Python 往返几十次，
+frameless 窗口没有标题栏和边框。早期实现靠前端每帧调
+`move_main_window(dx, dy)`，一次拖动要跨 JS→Python 往返几十次，
 中间还要等 WinForms 处理，肉眼就是掉帧和拖影。
 
-这里换成 Win32 的标准做法——mousedown 时给窗口发
-`WM_NCLBUTTONDOWN + HTCAPTION`，让系统进入模态拖动循环：
-零延迟、跟手，还自带 Aero Snap（拖到屏幕边缘吸附）和双击最大化。
-缩放同理，用 HTBOTTOMRIGHT 等命中码。
+后续尝试 `WM_NCLBUTTONDOWN + HTCAPTION` 让系统接管，但 WebView2 子窗口
+持有鼠标捕获时，非 UI 线程发出的模态拖动消息常常只改变光标、窗口不跟手。
 
-调用方是 JS 桥的独立线程（pywebview 用 Thread 分发），
-所以 SendMessage 阻塞到松手也不会卡住界面。
-非 Windows 或拿不到窗口句柄时返回 False，前端回落到原来的逐帧方案。
+当前做法：mousedown 后在本进程里用 Win32 轮询光标的物理坐标，
+直接 `SetWindowPos` 移动顶层窗口。没有跨进程往返，也没有系统模态循环，
+约 6ms 一帧，手感跟手；松手后由调用方做边缘吸附与几何保存。
+缩放仍走系统的 HT* 命中码。
 """
 import ctypes
 import sys
@@ -24,7 +23,31 @@ from loguru import logger
 if sys.platform == 'win32':
     from ctypes import wintypes
 
-WM_NCLBUTTONDOWN = 0x00A1
+    _user32 = ctypes.WinDLL('user32', use_last_error=True)
+    _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    _user32.GetAsyncKeyState.restype = ctypes.c_short
+    _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+    _user32.GetCursorPos.restype = wintypes.BOOL
+    _user32.SetWindowPos.argtypes = [
+        wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, ctypes.c_int, wintypes.UINT,
+    ]
+    _user32.SetWindowPos.restype = wintypes.BOOL
+    _user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    _user32.IsWindowVisible.restype = wintypes.BOOL
+    _user32.IsIconic.argtypes = [wintypes.HWND]
+    _user32.IsIconic.restype = wintypes.BOOL
+
+    from src.web.window_bounds import get_rect, is_zoomed
+
+DRAG_FRAME_SEC = 0.006   # 约 160Hz 的跟随频率
+VK_LBUTTON = 0x01
+
+SWP_NOSIZE = 0x0001
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+
+DRAG_START_PX = 3        # 移动超过这个距离才真正开始拖，避免点击时窗口抖动
 
 # HT* 命中测试码（WinUser.h）
 HIT_CODES = {
@@ -64,56 +87,160 @@ def window_handle(window) -> int:
     return 0
 
 
-def _nclbuttondown(window, hit_name: str) -> bool:
-    if sys.platform != 'win32':
-        return False
-    hit = HIT_CODES.get(hit_name)
-    hwnd = window_handle(window)
-    if not hit or not hwnd:
+def is_window_visible(hwnd: int) -> bool:
+    if sys.platform != 'win32' or not hwnd:
         return False
     try:
-        user32 = ctypes.windll.user32
-        # 浏览器自己可能还握着鼠标捕获，先交还给窗口
-        user32.ReleaseCapture()
-        user32.SendMessageW(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, hit, 0)
-        return True
-    except Exception as e:  # noqa: BLE001
-        logger.debug(f"原生窗口操作失败({hit_name}): {e}")
+        return bool(_user32.IsWindowVisible(wintypes.HWND(hwnd)))
+    except Exception:
         return False
+
+
+def is_window_minimized(hwnd: int) -> bool:
+    if sys.platform != 'win32' or not hwnd:
+        return False
+    try:
+        return bool(_user32.IsIconic(wintypes.HWND(hwnd)))
+    except Exception:
+        return False
+
+
+def _left_button_down() -> bool:
+    try:
+        return bool(_user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+    except Exception:
+        return False
+
+
+def _cursor_pos():
+    try:
+        point = wintypes.POINT()
+        if _user32.GetCursorPos(ctypes.byref(point)):
+            return int(point.x), int(point.y)
+    except Exception:
+        pass
+    return None
 
 
 def start_drag(window) -> bool:
-    """让系统接管标题栏拖动（阻塞到用户松手）
+    """平滑拖动顶层窗口，阻塞到用户松手。
 
-    系统拖动本身不限制窗口跑出屏幕，所以拖动期间起一个轻量看门线程：
-    只有窗口越界时才修正位置，正常拖动完全不受影响，手感仍是系统级跟手。
+    直接按光标物理坐标移动窗口，避免了 WebView2 子窗口捕获鼠标时
+    系统模态拖动不生效的问题。窗口不在这里做边界夹取：拖动中夹取
+    会在屏幕边缘产生“顶住不动”的粘滞感，松手后由调用方统一修正。
     """
     hwnd = window_handle(window)
     if sys.platform != 'win32' or not hwnd:
         return False
-    stop = threading.Event()
-    watcher = threading.Thread(
-        target=_clamp_while_dragging, args=(hwnd, stop), name='drag-clamp', daemon=True
-    )
-    watcher.start()
-    try:
-        return _nclbuttondown(window, 'caption')
-    finally:
-        stop.set()
-
-
-def _clamp_while_dragging(hwnd: int, stop: threading.Event) -> None:
-    from src.web import window_bounds
-    while not stop.wait(0.008):
+    origin = get_rect(hwnd)
+    cursor = _cursor_pos()
+    if not origin or cursor is None:
+        return False
+    if is_zoomed(hwnd):
+        # 最大化时先还原，和普通桌面窗口的直觉一致
         try:
-            window_bounds.clamp_window(hwnd, fit_size=False)
+            window.restore()
         except Exception:
             pass
+        origin = get_rect(hwnd)
+        if not origin:
+            return False
+
+    offset_x = cursor[0] - origin['x']
+    offset_y = cursor[1] - origin['y']
+    start_x, start_y = cursor
+    last_x, last_y = origin['x'], origin['y']
+    moved = False
+
+    try:
+        while _left_button_down():
+            point = _cursor_pos()
+            if point is not None:
+                cursor_x, cursor_y = point
+                if not moved:
+                    if abs(cursor_x - start_x) + abs(cursor_y - start_y) < DRAG_START_PX:
+                        time.sleep(DRAG_FRAME_SEC)
+                        continue
+                    moved = True
+                target_x = cursor_x - offset_x
+                target_y = cursor_y - offset_y
+                if target_x != last_x or target_y != last_y:
+                    _user32.SetWindowPos(
+                        wintypes.HWND(hwnd), None,
+                        int(target_x), int(target_y), 0, 0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                    last_x, last_y = target_x, target_y
+            time.sleep(DRAG_FRAME_SEC)
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"拖动窗口失败: {e}")
+    return True
 
 
-def start_resize(window, edge: str = 'bottom-right') -> bool:
-    """让系统接管边框缩放（阻塞到用户松手）"""
-    return _nclbuttondown(window, edge if edge in HIT_CODES else 'bottom-right')
+def start_resize(window, edge: str = 'bottom-right',
+                 min_size=(200, 150)) -> bool:
+    """平滑缩放窗口，阻塞到用户松手。
+
+    和拖动一样直接 SetWindowPos，避免 WebView2 鼠标捕获导致系统
+    HT* 模态缩放不跟手；同时保留右下角手柄的常见手感。
+    """
+    hwnd = window_handle(window)
+    if sys.platform != 'win32' or not hwnd:
+        return False
+    edge = edge if edge in HIT_CODES else 'bottom-right'
+    origin = get_rect(hwnd)
+    cursor = _cursor_pos()
+    if not origin or cursor is None:
+        return False
+    if is_zoomed(hwnd):
+        try:
+            window.restore()
+        except Exception:
+            pass
+        origin = get_rect(hwnd)
+        if not origin:
+            return False
+
+    min_w = max(80, int(min_size[0]))
+    min_h = max(60, int(min_size[1]))
+    start_x, start_y = cursor
+    last = (origin['x'], origin['y'], origin['w'], origin['h'])
+    moved = False
+
+    try:
+        while _left_button_down():
+            point = _cursor_pos()
+            if point is not None:
+                if not moved:
+                    if abs(point[0] - start_x) + abs(point[1] - start_y) < DRAG_START_PX:
+                        time.sleep(DRAG_FRAME_SEC)
+                        continue
+                    moved = True
+                dx = point[0] - start_x
+                dy = point[1] - start_y
+                left, top = origin['x'], origin['y']
+                right = origin['x'] + origin['w']
+                bottom = origin['y'] + origin['h']
+                if 'left' in edge:
+                    left = min(right - min_w, origin['x'] + dx)
+                if 'right' in edge:
+                    right = max(left + min_w, origin['x'] + origin['w'] + dx)
+                if 'top' in edge:
+                    top = min(bottom - min_h, origin['y'] + dy)
+                if 'bottom' in edge:
+                    bottom = max(top + min_h, origin['y'] + origin['h'] + dy)
+                rect = (left, top, max(1, right - left), max(1, bottom - top))
+                if rect != last:
+                    _user32.SetWindowPos(
+                        wintypes.HWND(hwnd), None,
+                        int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]),
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                    last = rect
+            time.sleep(DRAG_FRAME_SEC)
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"缩放窗口失败: {e}")
+    return True
 
 
 def clamp_when_ready(window) -> None:

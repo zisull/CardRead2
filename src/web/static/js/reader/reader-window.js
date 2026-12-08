@@ -56,7 +56,7 @@
         async function minimizeWindow() { try { await api().minimize_window(); } catch (e) {} }
         async function toggleMaximize() {
             try {
-                const m = await api().toggle_maximize();
+                const m = await api().toggle_reader_maximize(bookName);
                 const btn = document.getElementById('maxBtn');
                 if (btn) btn.textContent = m ? '❐' : '□';
             } catch (e) {}
@@ -107,58 +107,22 @@
 
         function setupDrag() {
             const titleBar = document.getElementById('titleBar');
-            let dragging = false, lastX = 0, lastY = 0;
+            let nativeDrag = true;
+            let dragging = false, jsDrag = false;
+            let lastX = 0, lastY = 0;
             let _dragThrottle = null, dx = 0, dy = 0;
-            let nativeDrag = false;
-            let nativeDragDone = true;
 
-            try {
-                api().reader_native_window_support(bookName).then(function (s) {
-                    nativeDrag = !!(s && s.drag);
-                }).catch(function () { nativeDrag = false; });
-            } catch (e) { nativeDrag = false; }
+            function setDragging(on) {
+                document.body.classList.toggle('window-dragging', on);
+            }
 
             function beginJsDrag(x, y) {
-                dragging = true; isDragging = true;
+                jsDrag = true; isDragging = true;
                 lastX = x; lastY = y; dx = 0; dy = 0;
             }
 
-            titleBar.addEventListener('mousedown', function (e) {
-                if (e.target.closest('.win-btn')) return;
-                e.preventDefault();
-                isDragging = true;
-                if (!nativeDrag) { beginJsDrag(e.screenX, e.screenY); return; }
-
-                const sx = e.screenX, sy = e.screenY;
-                let origin = null;
-                nativeDragDone = false;
-                try {
-                    api().get_reader_window_geometry(bookName).then(function (g) { origin = g; }).catch(function () {});
-                    api().start_reader_window_drag(bookName).then(function (ok) {
-                        nativeDragDone = true;
-                        isDragging = false;
-                        if (ok) { try { api().save_reader_window_geometry(bookName).catch(function () {}); } catch (e2) {} }
-                    }).catch(function () { nativeDragDone = true; isDragging = false; });
-                } catch (err) {
-                    nativeDrag = false;
-                    beginJsDrag(sx, sy);
-                    return;
-                }
-                // 系统没接管时退回逐帧移动
-                setTimeout(function () {
-                    if (!_gestureActive || dragging || !nativeDragDone) return;
-                    api().get_reader_window_geometry(bookName).then(function (pos) {
-                        if (!origin || !pos) return;
-                        if (Math.abs(pos.x - origin.x) + Math.abs(pos.y - origin.y) < 3) {
-                            nativeDrag = false;
-                            beginJsDrag(sx, sy);
-                        }
-                    }).catch(function () {});
-                }, 350);
-            });
-
-            document.addEventListener('mousemove', e => {
-                if (!dragging) return;
+            function onMove(e) {
+                if (!jsDrag) return;
                 dx += e.screenX - lastX; dy += e.screenY - lastY;
                 lastX = e.screenX; lastY = e.screenY;
                 if (!_dragThrottle) {
@@ -168,17 +132,71 @@
                         _dragThrottle = null;
                     });
                 }
-            });
-            document.addEventListener('mouseup', () => {
-                if (dragging) {
-                    dragging = false;
-                    isDragging = false;
-                    if (bookName) {
-                        api().finish_reader_window_drag(bookName).catch(function () {});
-                        api().save_reader_window_geometry(bookName).catch(function () {});
-                    }
+            }
+
+            function endGesture() {
+                const wasJs = jsDrag;
+                dragging = false; jsDrag = false; isDragging = false;
+                setDragging(false);
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('mouseup', endGesture);
+                if (_dragThrottle) { cancelAnimationFrame(_dragThrottle); _dragThrottle = null; }
+                if (wasJs && bookName) {
+                    api().finish_reader_window_drag(bookName).catch(function () {});
+                    api().save_reader_window_geometry(bookName).catch(function () {});
                 }
-                isDragging = false;
+                dx = 0; dy = 0;
+            }
+
+            try {
+                api().reader_native_window_support(bookName).then(function (s) {
+                    nativeDrag = !!(s && s.drag);
+                }).catch(function () { nativeDrag = false; });
+            } catch (e) { nativeDrag = false; }
+
+            titleBar.addEventListener('dragstart', function (e) { e.preventDefault(); });
+
+            titleBar.addEventListener('mousedown', function (e) {
+                if (e.button !== 0) return;
+                if (e.target.closest('.win-btn, button, input, textarea, select, a')) return;
+                e.preventDefault();
+                dragging = true;
+                isDragging = true;
+                setDragging(true);
+                document.addEventListener('mousemove', onMove);
+                document.addEventListener('mouseup', endGesture);
+                if (!nativeDrag) { beginJsDrag(e.screenX, e.screenY); return; }
+
+                const sx = e.screenX, sy = e.screenY;
+                try {
+                    Promise.resolve(api().start_reader_window_drag(bookName)).then(function (ok) {
+                        if (ok) {
+                            dragging = false; isDragging = false;
+                            setDragging(false);
+                        } else if (dragging) {
+                            nativeDrag = false;
+                            beginJsDrag(sx, sy);
+                        }
+                    }).catch(function () {
+                        if (dragging) {
+                            nativeDrag = false;
+                            beginJsDrag(sx, sy);
+                        }
+                    });
+                } catch (err) {
+                    nativeDrag = false;
+                    beginJsDrag(sx, sy);
+                }
+            });
+
+            titleBar.addEventListener('dblclick', function (e) {
+                if (e.target.closest('.win-btn, button, input, textarea, select, a')) return;
+                e.preventDefault();
+                if (typeof toggleMaximize === 'function') toggleMaximize();
+            });
+
+            window.addEventListener('blur', function () {
+                if (dragging) endGesture();
             });
         }
 

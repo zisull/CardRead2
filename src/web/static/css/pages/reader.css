@@ -32,8 +32,11 @@
             height: 34px; display: flex; align-items: center;
             padding: 0 8px 0 14px; flex-shrink: 0;
             background: transparent;
-            cursor: move; position: relative; z-index: 10;
+            cursor: grab; position: relative; z-index: 10;
+            user-select: none; -webkit-user-select: none;
         }
+        .title-bar:active { cursor: grabbing; }
+        body.window-dragging, body.window-dragging * { cursor: grabbing !important; }
         .title-bar .book-title {
             font-size: 11px; font-weight: 400; color: var(--tip);
             flex: 0 1 auto; min-width: 0;

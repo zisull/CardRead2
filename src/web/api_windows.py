@@ -9,10 +9,11 @@
 """
 from src.web.api_app import AppInfoMixin
 from src.web.api_hotkey import HotkeyMixin, parse_hotkey
+from src.web.api_tray import TrayMixin
 from src.web.api_window_frame import WindowFrameMixin
 
 __all__ = ['WindowsMixin', 'parse_hotkey']
 
 
-class WindowsMixin(HotkeyMixin, WindowFrameMixin, AppInfoMixin):
-    """窗口控制与应用信息的组合入口。"""
+class WindowsMixin(TrayMixin, HotkeyMixin, WindowFrameMixin, AppInfoMixin):
+    """窗口控制、托盘与应用信息的组合入口。"""

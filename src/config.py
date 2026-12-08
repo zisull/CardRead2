@@ -78,6 +78,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     'edge_hide_enabled': True,
     'boss_key_enabled': True,
     'boss_hotkey': 'F11',
+    'tray_enabled': True,
+    'close_to_tray': True,
     'background_image_opacity': 0.3,
     'background_image_scale_mode': 'cover',
     'reading_mode': 'scroll',

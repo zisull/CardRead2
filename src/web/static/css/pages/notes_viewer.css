@@ -40,11 +40,15 @@ html, body {
     padding: 0 10px 0 14px;
     flex-shrink: 0;
     background: transparent;
-    cursor: move;
+    cursor: grab;
     position: relative;
     z-index: 10;
     gap: 8px;
+    user-select: none;
+    -webkit-user-select: none;
 }
+.title-bar:active { cursor: grabbing; }
+body.window-dragging, body.window-dragging * { cursor: grabbing !important; }
 .color-dot {
     width: 5px;
     height: 5px;

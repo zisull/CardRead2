@@ -178,9 +178,13 @@ class WindowFrameMixin:
         from src.web.native_window import support, start_drag
         if not support(self._window).get('drag'):
             return False
+        # 最大化时拖动会先还原，避免窗口被“钉”在最大化位置
+        was_maximized = bool(getattr(self, '_is_maximized', False))
         self._edge_dock_begin('main', self._window)
         ok = start_drag(self._window)
         if ok:
+            if was_maximized:
+                self._is_maximized = False
             self._edge_dock_settle('main', self._window)
             self.save_main_window_geometry()
         return ok
@@ -199,7 +203,7 @@ class WindowFrameMixin:
         dock = getattr(self, '_edge_dock', None)
         if dock is not None:
             dock.clear('main', show=True)
-        ok = start_resize(self._window, edge)
+        ok = start_resize(self._window, edge, min_size=(900, 650))
         if ok:
             self._edge_dock_settle('main', self._window)
             self.save_main_window_geometry()
@@ -280,6 +284,14 @@ class WindowFrameMixin:
             return False
 
     def close_window(self) -> bool:
+        # 托盘常驻：点 × 只隐藏窗口，真正退出走托盘菜单
+        if self._should_close_to_tray():
+            try:
+                self.save_main_window_geometry()
+            except Exception:
+                pass
+            self.hide_all_from_tray()
+            return True
         try:
             if getattr(self, '_edge_dock', None) is not None:
                 self._edge_dock.on_window_closed('main')
@@ -409,11 +421,29 @@ class WindowFrameMixin:
         dock = getattr(self, '_edge_dock', None)
         if dock is not None:
             dock.clear('reader:' + book_name, show=True)
-        ok = start_resize(w, 'bottom-right')
+        ok = start_resize(w, 'bottom-right', min_size=(320, 450))
         if ok:
             self._edge_dock_settle('reader:' + book_name, w)
             self.save_reader_window_geometry(book_name)
         return ok
+
+    def toggle_reader_maximize(self, book_name: str) -> bool:
+        """切换阅读窗最大化状态（标题栏双击 / 最大化按钮共用）"""
+        from src.web import window_bounds as wb
+        from src.web.native_window import window_handle
+        with self._windows_lock:
+            w = self._reader_windows.get(book_name)
+        if w is None:
+            return False
+        try:
+            if wb.is_zoomed(window_handle(w)):
+                w.restore()
+                return False
+            w.maximize()
+            return True
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f"切换阅读窗最大化失败: {e}")
+            return False
 
     def finish_reader_window_drag(self, book_name: str) -> bool:
         with self._windows_lock:
