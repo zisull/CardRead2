@@ -9,6 +9,21 @@
         let totalWords = 0;
         let wordOffsets = [];
         let currentSectionAnchor = null;
+        // PDF 连续页面模式：不把页面重排成文本，按需渲染成图片
+        let isPdfMode = false;
+        let pdfPageCount = 0;
+        let pdfPageSizes = [];
+        let pdfOutline = [];
+        let pdfCurrentPage = 0;
+        let pdfPageRatio = 0;
+        let pdfPageEls = [];
+        let pdfObserver = null;
+        let pdfRenderQueue = [];
+        let pdfRenderActive = 0;
+        let pdfRendering = new Set();
+        let pdfQueued = new Set();
+        let pdfRendered = new Set();
+        let _pdfScrollTicking = false;
         let autoReadSpeed = 0;
         let autoReadTimer = null;
         let autoReadBadgeTimer = null;
@@ -83,6 +98,10 @@
             await Promise.all([loadTheme(), loadShortcutSettings(), loadBookData()]);
             loadCustomFonts();
             setupProgressHud();
+            if (isPdfMode) {
+                hidePdfTextTools();
+                setupPdfScrollTracking();
+            }
             setupScrollTracking();
             setupKeyboard();
             setupContextMenu();

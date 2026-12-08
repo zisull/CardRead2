@@ -14,9 +14,12 @@
                 items[i].style.display = match ? '' : 'none';
                 if (match) visibleCount++;
             }
+            const totalText = isPdfMode
+                ? ((pdfOutline.length || pdfPageCount) + (pdfOutline.length ? '项' : '页'))
+                : (chapters.length + '章');
             document.getElementById('tocCount').textContent = query
                 ? (visibleCount + '项')
-                : (chapters.length + '章');
+                : totalText;
         }
 
         function buildTocEntries() {
@@ -48,6 +51,7 @@
         }
 
         function renderToc(force) {
+            if (isPdfMode) { renderPdfToc(force); return; }
             const el = document.getElementById('tocList');
             if (!el) return;
             document.getElementById('tocCount').textContent = chapters.length + '章';
@@ -99,6 +103,10 @@
 
         function updateChapterInfo() {
             const el = $el.chapterInfo;
+            if (isPdfMode) {
+                el.textContent = pdfTitleForPage(pdfCurrentPage) || ('第 ' + (pdfCurrentPage + 1) + ' 页');
+                return;
+            }
             const title = chapters[currentChapter] ? chapters[currentChapter].title : '';
             const text = title || ('第' + (currentChapter + 1) + '章');
             el.textContent = text;
@@ -115,14 +123,20 @@
             const ratio = getChapterRatio();
             updateHud(ratio);
             if (bookName) {
+                const chapterForSave = isPdfMode ? pdfCurrentPage : currentChapter;
                 clearTimeout(_progressSaveTimer);
                 _progressSaveTimer = setTimeout(() => {
-                    api().update_reading_progress(bookName, currentChapter, Math.round(ratio * 100000)).catch(() => {});
+                    api().update_reading_progress(bookName, chapterForSave, Math.round(ratio * 100000)).catch(() => {});
                 }, 500);
             }
         }
 
         function updateNavButtons() {
+            if (isPdfMode) {
+                if ($el.prevBtn) $el.prevBtn.disabled = pdfCurrentPage <= 0;
+                if ($el.nextBtn) $el.nextBtn.disabled = pdfCurrentPage >= pdfPageCount - 1;
+                return;
+            }
             if ($el.prevBtn) $el.prevBtn.disabled = currentChapter <= 0;
             if ($el.nextBtn) $el.nextBtn.disabled = currentChapter >= chapterCount - 1;
         }

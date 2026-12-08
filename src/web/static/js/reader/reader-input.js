@@ -1,6 +1,7 @@
 // 滚动追踪、键盘快捷键、链接与选区分组、章节切换（由 reader.js 拆分）
 
         function setupScrollTracking() {
+            if (isPdfMode) return;
             const c = $el.readerContent;
             let ticking = false;
             let _mouseDownX = -1;
@@ -100,6 +101,7 @@
                 }
                 if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
                     e.preventDefault();
+                    if (isPdfMode) { showToast('PDF 首版暂不支持全文检索'); return; }
                     toggleSearch();
                     return;
                 }
@@ -169,6 +171,7 @@
         }
 
         function setupLinkHandler() {
+            if (isPdfMode) return;
             $el.content.addEventListener('click', e => {
                 if (e.target.tagName === 'IMG' && e.target.closest('.text')) {
                     e.preventDefault();
@@ -210,13 +213,16 @@
         }
 
         function prevChapter() {
+            if (isPdfMode) { pdfPrevPage(); return; }
             if (currentChapter > 0) scrollToChapter(currentChapter - 1);
         }
         function nextChapter() {
+            if (isPdfMode) { pdfNextPage(); return; }
             if (currentChapter < chapterCount - 1) scrollToChapter(currentChapter + 1);
         }
         function gotoChapter(i) {
             saveLastReadPos();
+            if (isPdfMode) { pdfGotoPage(i, 0); toggleToc(); return; }
             scrollToChapter(i);
             toggleToc();
         }

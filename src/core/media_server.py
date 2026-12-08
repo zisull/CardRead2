@@ -19,7 +19,14 @@ _MIME = {
     '.mp3': 'audio/mpeg',
     '.ogg': 'audio/ogg',
     '.m4a': 'audio/mp4',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
 }
+
+# 页面图片生成后内容不再变化，允许浏览器缓存；朗读音频仍走 no-store
+_IMMUTABLE_EXT = {'.png', '.jpg', '.jpeg', '.webp'}
 
 _servers = {}
 _lock = threading.Lock()
@@ -77,7 +84,10 @@ class _MediaHandler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(length))
         self.send_header('Accept-Ranges', 'bytes')
-        self.send_header('Cache-Control', 'no-store')
+        if ext in _IMMUTABLE_EXT:
+            self.send_header('Cache-Control', 'public, max-age=3600')
+        else:
+            self.send_header('Cache-Control', 'no-store')
         if status == 206:
             self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
         self.end_headers()

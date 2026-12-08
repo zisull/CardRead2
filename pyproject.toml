@@ -14,6 +14,8 @@ dependencies = [
     "beautifulsoup4",
     "lxml",
     "mobi",
+    "pypdfium2>=5.0",
+    "Pillow>=10.0",
     "mistune",
     "pypinyin",
 ]

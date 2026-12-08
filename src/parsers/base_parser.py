@@ -33,6 +33,8 @@ class ParseResult:
     chapters: List[ChapterData]
     encoding: str = 'utf-8'
     cover_data: str = ""
+    # PDF 等按页解析的格式不保留每页正文，字数由解析器采样估算后放在这里
+    word_count_hint: int = 0
 
     @property
     def chapter_count(self) -> int:
@@ -40,6 +42,8 @@ class ParseResult:
 
     @property
     def total_word_count(self) -> int:
+        if self.word_count_hint > 0:
+            return self.word_count_hint
         return sum(ch.word_count for ch in self.chapters)
 
     @property
