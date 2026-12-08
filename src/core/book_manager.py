@@ -14,7 +14,15 @@ from src.models.book import Book
 from src.parsers.parser_factory import get_parser_for_file
 from src.utils.text_parser import TextParser
 from src.utils.encoding import EncodingDetector
-from src.config import SCAN_SAMPLE_SIZE
+from src.config import (
+    CBZ_EXTENSIONS, DOCX_EXTENSIONS, EPUB_EXTENSIONS, FB2_EXTENSIONS,
+    HTML_EXTENSIONS, MARKDOWN_EXTENSIONS, MOBI_EXTENSIONS,
+    PRESERVED_BOOK_EXTENSIONS, RTF_EXTENSIONS, SCAN_SAMPLE_SIZE,
+    SUPPORTED_EXTENSIONS,
+)
+
+_INSPECT_EXTENSIONS = (DOCX_EXTENSIONS | HTML_EXTENSIONS | FB2_EXTENSIONS |
+                       CBZ_EXTENSIONS | RTF_EXTENSIONS)
 
 
 class BookManager:
@@ -84,7 +92,7 @@ class BookManager:
                 logger.debug(f"[导入] 忽略解析器噪声标题: {parsed_title}")
 
             # 计算目标路径
-            if ext in ('.epub', '.md', '.markdown', '.mobi', '.pdb'):
+            if ext in PRESERVED_BOOK_EXTENSIONS:
                 dest_path = str(Path(self.books_dir) / (book_name + ext))
             else:
                 dest_path = str(Path(self.books_dir) / (book_name + ".txt"))
@@ -109,7 +117,12 @@ class BookManager:
                 dest_path = str(parent / f"{stem}_{counter}{suffix}")
 
             # 复制或写入文件
-            if ext in ('.epub', '.md', '.markdown', '.mobi', '.pdb'):
+            if ext in HTML_EXTENSIONS and hasattr(parser, 'build_standalone_html'):
+                # HTML 的图片是同目录外部文件，只复制 .html 会丢图；
+                # 写入已内嵌图片的自包含版本，阅读时不再依赖原目录。
+                with open(dest_path, 'w', encoding='utf-8') as f:
+                    f.write(parser.build_standalone_html(book_name, result.chapters))
+            elif ext in PRESERVED_BOOK_EXTENSIONS:
                 shutil.copy2(abs_file_path, dest_path)
             else:
                 with open(dest_path, 'w', encoding='utf-8') as f:
@@ -336,11 +349,29 @@ class BookManager:
 
     def _lightweight_scan_file(self, filepath: str, ext: str) -> dict:
         file_size = os.path.getsize(filepath)
-        if ext == '.epub':
+        if ext in EPUB_EXTENSIONS:
             return self._lightweight_scan_epub(filepath)
-        if ext in ('.mobi', '.pdb'):
+        if ext in MOBI_EXTENSIONS:
             return self._lightweight_scan_mobi(filepath)
+        if ext in _INSPECT_EXTENSIONS:
+            return self._lightweight_scan_structured(filepath)
         return self._lightweight_scan_text(filepath, file_size, ext)
+
+    @staticmethod
+    def _lightweight_scan_structured(filepath: str) -> dict:
+        """DOCX/HTML/FB2/CBZ/RTF 交给各自解析器的轻量 inspect_file"""
+        parser = get_parser_for_file(filepath)
+        if parser is not None and hasattr(parser, 'inspect_file'):
+            try:
+                meta = parser.inspect_file(filepath)
+                return {
+                    'encoding': meta.get('encoding', 'utf-8'),
+                    'chapter_count': max(1, int(meta.get('chapter_count') or 1)),
+                    'word_count': int(meta.get('word_count') or 0),
+                }
+            except Exception as e:
+                logger.debug(f"轻量扫描失败 {filepath}: {e}")
+        return {'encoding': 'utf-8', 'chapter_count': 1, 'word_count': 0}
 
     def _lightweight_scan_mobi(self, filepath: str) -> dict:
         """轻量扫描 MOBI 文件元数据"""
@@ -413,7 +444,7 @@ class BookManager:
             sample_text = raw.decode('utf-8', errors='ignore')
             encoding = 'utf-8'
 
-        if ext in ('.md', '.markdown'):
+        if ext in MARKDOWN_EXTENSIONS:
             chapter_count = sum(
                 1 for line in sample_text.split('\n')
                 if re.match(r'^#{1,6}\s+\S', line.strip())
@@ -449,7 +480,6 @@ class BookManager:
             logger.warning(f"[扫描] 目录不存在: {self.books_dir}")
             return 0
 
-        supported_exts = {'.txt', '.text', '.log', '.md', '.markdown', '.epub', '.mobi', '.pdb'}
         existing_paths = set()
         if self.data_store:
             for book_data in self.data_store.get_books():
@@ -462,7 +492,7 @@ class BookManager:
             if not Path(filepath).is_file():
                 continue
             ext = Path(filename).suffix.lower()
-            if ext not in supported_exts:
+            if ext not in SUPPORTED_EXTENSIONS:
                 continue
             abs_filepath = str(Path(filepath).resolve())
             if abs_filepath in existing_paths:

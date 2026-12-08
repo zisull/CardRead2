@@ -15,6 +15,24 @@
                 }
                 if (!displayData || !displayData.success) { $el.content.textContent = (displayData && displayData.error) || '打开失败'; hideLoading(); return; }
                 $el.bookTitle.textContent = '📖 ' + (bookName.length > 10 ? bookName.slice(0,10)+'…' : bookName);
+                if (displayData.is_paged) {
+                    isPagedMode = true;
+                    pagedPageCount = Math.max(0, parseInt(displayData.page_count, 10) || 0);
+                    pagedPageSizes = Array.isArray(displayData.page_sizes) ? displayData.page_sizes : [];
+                    pagedCurrentPage = Math.max(0, Math.min(pagedPageCount - 1,
+                        parseInt(displayData.current_page, 10) || 0));
+                    currentChapter = pagedCurrentPage;
+                    chapterCount = pagedPageCount;
+                    chapters = [];
+                    savedPosition = displayData.scroll_percent || 0;
+                    if (displayData.settings) readerSettings = displayData.settings;
+                    _lastAppliedSettings = {};
+                    renderToc();
+                    updateNavButtons();
+                    applyBackgroundImage(readerSettings);
+                    await initPagedReader(displayData);
+                    return;
+                }
                 currentChapter = displayData.current_chapter;
                 chapterCount = displayData.chapter_count;
                 chapters = displayData.chapters || [];
@@ -36,6 +54,7 @@
         }
 
         function getChapterRatio() {
+            if (isPagedMode) return pagedPageRatio;
             const anchor = document.getElementById('ch-' + currentChapter);
             if (!anchor) return 0;
             const c = $el.readerContent;
@@ -155,7 +174,7 @@
         }
 
         function checkLoadMore() {
-            if (isLoadingMore) return;
+            if (isPagedMode || isLoadingMore) return;
             const c = $el.readerContent;
             if (c.scrollTop + c.clientHeight > c.scrollHeight - 1000 && loadedEnd < chapterCount) {
                 loadMoreDown();

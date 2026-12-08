@@ -9,6 +9,19 @@
         let totalWords = 0;
         let wordOffsets = [];
         let currentSectionAnchor = null;
+        // 分页图片模式（CBZ）：页面不重排成文本，按需解压为图片
+        let isPagedMode = false;
+        let pagedPageCount = 0;
+        let pagedPageSizes = [];
+        let pagedCurrentPage = 0;
+        let pagedPageRatio = 0;
+        let pagedPageEls = [];
+        let pagedObserver = null;
+        let pagedRenderQueue = [];
+        let pagedRenderActive = 0;
+        let pagedRendering = new Set();
+        let pagedQueued = new Set();
+        let pagedRendered = new Set();
         let autoReadSpeed = 0;
         let autoReadTimer = null;
         let autoReadBadgeTimer = null;
@@ -83,6 +96,7 @@
             await Promise.all([loadTheme(), loadShortcutSettings(), loadBookData()]);
             loadCustomFonts();
             setupProgressHud();
+            if (isPagedMode) hidePagedTextTools();
             setupScrollTracking();
             setupKeyboard();
             setupContextMenu();

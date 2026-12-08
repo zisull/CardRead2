@@ -16,7 +16,7 @@
             }
             document.getElementById('tocCount').textContent = query
                 ? (visibleCount + '项')
-                : (chapters.length + '章');
+                : (isPagedMode ? (pagedPageCount + '页') : (chapters.length + '章'));
         }
 
         function buildTocEntries() {
@@ -48,6 +48,7 @@
         }
 
         function renderToc(force) {
+            if (isPagedMode) { renderPagedToc(force); return; }
             const el = document.getElementById('tocList');
             if (!el) return;
             document.getElementById('tocCount').textContent = chapters.length + '章';
@@ -99,6 +100,10 @@
 
         function updateChapterInfo() {
             const el = $el.chapterInfo;
+            if (isPagedMode) {
+                el.textContent = pagedTitleForPage(pagedCurrentPage);
+                return;
+            }
             const title = chapters[currentChapter] ? chapters[currentChapter].title : '';
             const text = title || ('第' + (currentChapter + 1) + '章');
             el.textContent = text;
@@ -116,13 +121,19 @@
             updateHud(ratio);
             if (bookName) {
                 clearTimeout(_progressSaveTimer);
+                const chapterForSave = isPagedMode ? pagedCurrentPage : currentChapter;
                 _progressSaveTimer = setTimeout(() => {
-                    api().update_reading_progress(bookName, currentChapter, Math.round(ratio * 100000)).catch(() => {});
+                    api().update_reading_progress(bookName, chapterForSave, Math.round(ratio * 100000)).catch(() => {});
                 }, 500);
             }
         }
 
         function updateNavButtons() {
+            if (isPagedMode) {
+                if ($el.prevBtn) $el.prevBtn.disabled = pagedCurrentPage <= 0;
+                if ($el.nextBtn) $el.nextBtn.disabled = pagedCurrentPage >= pagedPageCount - 1;
+                return;
+            }
             if ($el.prevBtn) $el.prevBtn.disabled = currentChapter <= 0;
             if ($el.nextBtn) $el.nextBtn.disabled = currentChapter >= chapterCount - 1;
         }

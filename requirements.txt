@@ -25,6 +25,15 @@ lxml
 # MOBI解析（KindleUnpack封装版）
 mobi
 
+# DOCX解析（mammoth: BSD-2-Clause）
+mammoth>=1.8
+
+# RTF解析（striprtf: BSD-3-Clause）
+striprtf>=0.0.26
+
+# CBZ页面尺寸（imagesize: MIT，纯 Python）
+imagesize>=1.4
+
 # Markdown解析
 mistune
 

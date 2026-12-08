@@ -100,7 +100,7 @@
                 }
                 if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
                     e.preventDefault();
-                    toggleSearch();
+                    if (!isPagedMode) toggleSearch();
                     return;
                 }
 

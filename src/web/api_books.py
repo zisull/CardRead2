@@ -16,12 +16,22 @@ from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
+from src.config import (
+    CBZ_EXTENSIONS, COVER_EXTENSIONS, DOCX_EXTENSIONS, EPUB_EXTENSIONS,
+    FB2_EXTENSIONS, HTML_EXTENSIONS, MARKDOWN_EXTENSIONS, MOBI_EXTENSIONS,
+    RTF_EXTENSIONS, SUPPORTED_EXTENSIONS, TEXT_EXTENSIONS,
+)
 from src.web.api_helpers import (
     _MAX_IMPORT_SIZE, _MAX_IMAGE_SIZE, _MAX_IMAGE_DATA_URL_SIZE,
     _get_cover_char, _get_pinyin_initials, _get_pinyin_full, _validate_book_name,
 )
 from src.core.base_chapter_parser import prune_cache_dir
 from src.utils.decorators import handle_api_error
+
+
+def _ext_pattern(extensions) -> str:
+    """把扩展名集合转成 Windows 文件对话框的通配符串"""
+    return ';'.join('*' + ext for ext in sorted(extensions))
 
 
 class BooksMixin:
@@ -165,7 +175,7 @@ class BooksMixin:
             if not book or not book.file_exists():
                 self._cover_cache[book_name] = ''
                 return {'success': False, 'cover': ''}
-            if not book.file_path.lower().endswith(('.epub', '.mobi', '.pdb')):
+            if Path(book.file_path).suffix.lower() not in COVER_EXTENSIONS:
                 self._cover_cache[book_name] = ''
                 return {'success': False, 'cover': ''}
             from src.parsers.registry import get_registry
@@ -281,11 +291,16 @@ class BooksMixin:
             webview.FileDialog.OPEN,
             allow_multiple=True,
             file_types=(
-                '支持格式 (*.txt;*.text;*.log;*.md;*.markdown;*.epub;*.mobi;*.pdb)',
-                '文本文件 (*.txt;*.text;*.log)',
-                'Markdown (*.md;*.markdown)',
-                'EPUB (*.epub)',
-                'MOBI (*.mobi;*.pdb)',
+                f'支持格式 ({_ext_pattern(SUPPORTED_EXTENSIONS)})',
+                f'文本文件 ({_ext_pattern(TEXT_EXTENSIONS)})',
+                f'Markdown ({_ext_pattern(MARKDOWN_EXTENSIONS)})',
+                f'EPUB ({_ext_pattern(EPUB_EXTENSIONS)})',
+                f'MOBI ({_ext_pattern(MOBI_EXTENSIONS)})',
+                f'DOCX ({_ext_pattern(DOCX_EXTENSIONS)})',
+                f'HTML ({_ext_pattern(HTML_EXTENSIONS)})',
+                f'FB2 ({_ext_pattern(FB2_EXTENSIONS)})',
+                f'CBZ 漫画 ({_ext_pattern(CBZ_EXTENSIONS)})',
+                f'RTF ({_ext_pattern(RTF_EXTENSIONS)})',
                 '所有文件 (*.*)',
             ),
         )
@@ -412,8 +427,7 @@ class BooksMixin:
                 return {'added': 0, 'errors': [f"{filename}: 文件过大，限制200MB"], 'skipped': []}
             safe_name = Path(filename).stem
             ext = Path(filename).suffix.lower()
-            supported = {'.txt', '.text', '.log', '.md', '.markdown', '.epub', '.mobi', '.pdb'}
-            if ext not in supported:
+            if ext not in SUPPORTED_EXTENSIONS:
                 return {'added': 0, 'errors': [f"{filename}: 不支持的格式"], 'skipped': []}
             if self._book_manager.has_book(safe_name):
                 return {'added': 0, 'errors': [f"{filename}: 书籍已存在（同名）"], 'skipped': [filename]}

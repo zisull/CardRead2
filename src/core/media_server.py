@@ -19,6 +19,13 @@ _MIME = {
     '.mp3': 'audio/mpeg',
     '.ogg': 'audio/ogg',
     '.m4a': 'audio/mp4',
+    # CBZ 漫画页面
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.bmp': 'image/bmp',
 }
 
 _servers = {}

@@ -205,7 +205,9 @@
         async function addBookmark() {
             try {
                 const ratio = Math.round(getChapterRatio() * 100000);
-                const desc = chapters[currentChapter] ? chapters[currentChapter].title : '第' + (currentChapter + 1) + '章';
+                const desc = isPagedMode
+                    ? pagedTitleForPage(currentChapter)
+                    : (chapters[currentChapter] ? chapters[currentChapter].title : '第' + (currentChapter + 1) + '章');
                 const r = await api().add_bookmark(bookName, currentChapter, ratio, desc);
                 showToast(r ? '已添加书签' : '添加失败');
                 if ($el.bmPanel.classList.contains('active')) {
