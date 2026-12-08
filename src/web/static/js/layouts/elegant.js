@@ -51,14 +51,14 @@ function _renderGridView(el, filtered) {
     el.innerHTML = filtered.map(function(b, i) {
         var pColor = 'hsl(' + (180 + (parseInt(b.progress)||0) * 1.5) + ',88%,55%)';
         var [c1, c2] = getBookColor(b.name);
-        var ch = b.cover_char || '?';
+        var ch = bookIconText(b);
         var pctNum = parseInt(b.progress) || 0;
 
         return '<div class="s3-card" data-book-name="' + escapeAttr(b.name) + '">' +
             '<div class="s3-card-num">' + String(i + 1).padStart(2, '0') + '</div>' +
-            '<div class="s3-card-seal" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + ch + '</div>' +
-            '<div class="s3-card-name">' + escapeHtml(b.display_name || b.name) + '</div>' +
-            '<div class="s3-card-meta">' + escapeHtml(b.word_count_text) + ' · ' + escapeHtml(b.chapters) + '章</div>' +
+            '<div class="s3-card-seal" style="' + bookCoverStyle(b, c1, c2) + '">' + ch + '</div>' +
+            '<div class="s3-card-name">' + escapeHtml(b.display_name || b.name) + bookBadgesHtml(b) + '</div>' +
+            '<div class="s3-card-meta">' + escapeHtml(b.word_count_text) + ' · ' + escapeHtml(b.chapters) + '章' + bookTagsHtml(b, 2) + '</div>' +
             '<div class="s3-card-bar"><div class="s3-card-bar-fill" style="width:' + pctNum + '%;background:' + pColor + '"></div></div>' +
             '<div class="s3-card-pct" style="color:' + pColor + '">' + (b.progress || '—') + '</div></div>';
     }).join('');
@@ -79,9 +79,9 @@ function _renderListView(el, filtered) {
         var [c1, c2] = getBookColor(b.name);
         return '<div class="s3-item" data-book-name="' + escapeAttr(b.name) + '">' +
             '<div class="s3-item-num">' + String(i + 1).padStart(2, '0') + '</div>' +
-            '<div class="s3-item-bar" style="background:linear-gradient(180deg,' + c1 + ',' + c2 + ')"></div>' +
-            '<div class="s3-item-info"><div class="s3-item-name">' + escapeHtml(b.display_name || b.name) + '</div>' +
-            '<div class="s3-item-meta">' + escapeHtml(b.word_count_text) + ' · ' + escapeHtml(b.chapters) + '章<span class="format-tag">' + escapeHtml(b.format || 'TXT') + '</span></div></div>' +
+            '<div class="s3-item-bar" style="' + (b.cover ? 'width:28px;height:36px;border-radius:4px;' + bookCoverStyle(b, c1, c2) : 'background:linear-gradient(180deg,' + c1 + ',' + c2 + ')') + '"></div>' +
+            '<div class="s3-item-info"><div class="s3-item-name">' + escapeHtml(b.display_name || b.name) + bookBadgesHtml(b) + '</div>' +
+            '<div class="s3-item-meta">' + escapeHtml(b.word_count_text) + ' · ' + escapeHtml(b.chapters) + '章<span class="format-tag">' + escapeHtml(b.format || 'TXT') + '</span>' + bookTagsHtml(b, 2) + '</div></div>' +
             '<div class="s3-item-pct" style="color:' + pColor + '">' + (b.progress || '—') + '</div></div>';
     }).join('');
 
@@ -126,16 +126,16 @@ function _createS3Card(book) {
     var pctNum = parseInt(book.progress) || 0;
     var colors = getBookColor(book.name);
     var c1 = colors[0], c2 = colors[1];
-    var ch = book.cover_char || '?';
+    var ch = bookIconText(book);
     var pColor = 'hsl(' + (180 + pctNum * 1.5) + ',88%,55%)';
     var div = document.createElement('div');
     div.className = 's3-card' + (book.name === lastOpenedBook ? ' reading' : '');
     div.dataset.bookName = book.name;
     div.innerHTML =
         '<div class="s3-card-num">00</div>' +
-        '<div class="s3-card-seal" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + escapeHtml(ch) + '</div>' +
-        '<div class="s3-card-name">' + escapeHtml(book.display_name || book.name) + '</div>' +
-        '<div class="s3-card-meta">' + escapeHtml(book.word_count_text) + ' · ' + escapeHtml(book.chapters) + '章</div>' +
+        '<div class="s3-card-seal" style="' + bookCoverStyle(book, c1, c2) + '">' + escapeHtml(ch) + '</div>' +
+        '<div class="s3-card-name">' + escapeHtml(book.display_name || book.name) + bookBadgesHtml(book) + '</div>' +
+        '<div class="s3-card-meta">' + escapeHtml(book.word_count_text) + ' · ' + escapeHtml(book.chapters) + '章' + bookTagsHtml(book, 2) + '</div>' +
         '<div class="s3-card-bar"><div class="s3-card-bar-fill" style="width:' + pctNum + '%;background:' + pColor + '"></div></div>' +
         '<div class="s3-card-pct" style="color:' + pColor + '">' + escapeHtml(book.progress || '—') + '</div>';
     return div;
@@ -151,9 +151,9 @@ function _createS3Item(book) {
     div.dataset.bookName = book.name;
     div.innerHTML =
         '<div class="s3-item-num">00</div>' +
-        '<div class="s3-item-bar" style="background:linear-gradient(180deg,' + c1 + ',' + c2 + ')"></div>' +
-        '<div class="s3-item-info"><div class="s3-item-name">' + escapeHtml(book.display_name || book.name) + '</div>' +
-        '<div class="s3-item-meta">' + escapeHtml(book.word_count_text) + ' · ' + escapeHtml(book.chapters) + '章<span class="format-tag">' + escapeHtml(book.format || 'TXT') + '</span></div></div>' +
+        '<div class="s3-item-bar" style="' + (book.cover ? 'width:28px;height:36px;border-radius:4px;' + bookCoverStyle(book, c1, c2) : 'background:linear-gradient(180deg,' + c1 + ',' + c2 + ')') + '"></div>' +
+        '<div class="s3-item-info"><div class="s3-item-name">' + escapeHtml(book.display_name || book.name) + bookBadgesHtml(book) + '</div>' +
+        '<div class="s3-item-meta">' + escapeHtml(book.word_count_text) + ' · ' + escapeHtml(book.chapters) + '章<span class="format-tag">' + escapeHtml(book.format || 'TXT') + '</span>' + bookTagsHtml(book, 2) + '</div></div>' +
         '<div class="s3-item-pct" style="color:' + pColor + '">' + escapeHtml(book.progress || '—') + '</div>';
     return div;
 }

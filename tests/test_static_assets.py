@@ -25,6 +25,7 @@ EXPECTED_SCRIPTS = [
     'js/common/core.js',
     'js/common/theme-runtime.js',
     'js/common/bookshelf.js',
+    'js/common/library-extras.js',
     'js/common/logs.js',
     'js/common/settings.js',
     'js/common/bookmarks.js',

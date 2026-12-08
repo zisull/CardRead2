@@ -11,8 +11,10 @@ from typing import Dict, Any, List, Optional
 
 from loguru import logger
 
+from src.core.library_store import LibraryStoreMixin
 
-class DbStore:
+
+class DbStore(LibraryStoreMixin):
     """数据库存储管理器
 
     统一管理书籍、书签、阅读进度、便签的数据库读写。
@@ -59,6 +61,23 @@ class DbStore:
                     current_encoding TEXT,
                     display_name TEXT
                 );
+
+                -- 书库增强：标签为全局字典，book_tags 记录书籍与标签的多对多关系。
+                -- 外键约束未开启，删书/改名时由 DbStore 在同一事务内显式维护。
+                CREATE TABLE IF NOT EXISTS tags (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    color TEXT DEFAULT '',
+                    created_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS book_tags (
+                    book_name TEXT NOT NULL,
+                    tag_id INTEGER NOT NULL,
+                    PRIMARY KEY (book_name, tag_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_book_tags_tag ON book_tags(tag_id);
 
                 CREATE TABLE IF NOT EXISTS bookmarks (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -115,16 +134,37 @@ class DbStore:
 
                 CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at);
             """)
+            self._ensure_book_columns(conn)
             # 旧版本删书时不级联子表（外键约束一直未开启），残留的孤儿书签/进度行
             # 既占空间又会让「有书签的书」列表出现已删除的书名，启动时一次性清掉
             orphans = 0
-            for table in ('bookmarks', 'reading_progress', 'annotations'):
+            for table in ('bookmarks', 'reading_progress', 'annotations', 'book_tags'):
                 orphans += conn.execute(
                     f"DELETE FROM {table} WHERE book_name NOT IN (SELECT name FROM books)"
                 ).rowcount
             if orphans:
                 logger.info(f"已清理孤儿书签/进度记录: {orphans} 条")
             conn.commit()
+
+    def _ensure_book_columns(self, conn: sqlite3.Connection) -> None:
+        """为旧库补齐书库增强字段
+
+        只做 ADD COLUMN，已有数据保持原值；新增列都带默认值，旧书读出来即
+        「跟随进度 / 未收藏 / 无自定义封面」，不会因为迁移丢书。
+        """
+        existing = {row['name'] for row in conn.execute("PRAGMA table_info(books)")}
+        columns = {
+            'author': "TEXT DEFAULT ''",
+            'description': "TEXT DEFAULT ''",
+            'custom_cover': "TEXT DEFAULT ''",
+            'is_favorite': "INTEGER NOT NULL DEFAULT 0",
+            'reading_status': "TEXT NOT NULL DEFAULT 'auto'",
+        }
+        for name, ddl in columns.items():
+            if name in existing:
+                continue
+            conn.execute(f"ALTER TABLE books ADD COLUMN {name} {ddl}")
+            logger.info(f"数据库迁移: books 新增字段 {name}")
 
     def close(self) -> None:
         """关闭当前线程的数据库连接"""
@@ -162,11 +202,22 @@ class DbStore:
         with self._lock:
             try:
                 conn = self._get_conn()
+                # 用 UPSERT 而不是 INSERT OR REPLACE：REPLACE 会先删后插，
+                # 已存在的书再次被扫描/导入时会丢掉显示名、标签、收藏与封面设置。
                 conn.execute("""
-                    INSERT OR REPLACE INTO books 
+                    INSERT INTO books 
                     (name, file_path, original_encoding, total_chapters, file_size, 
-                     word_count, added_time, last_modified, current_encoding, display_name)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     word_count, added_time, last_modified, current_encoding, display_name,
+                     author, description, custom_cover, is_favorite, reading_status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(name) DO UPDATE SET
+                        file_path = excluded.file_path,
+                        original_encoding = excluded.original_encoding,
+                        total_chapters = excluded.total_chapters,
+                        file_size = excluded.file_size,
+                        word_count = excluded.word_count,
+                        last_modified = excluded.last_modified,
+                        current_encoding = excluded.current_encoding
                 """, (
                     book_data.get('name'),
                     book_data.get('file_path', ''),
@@ -177,7 +228,12 @@ class DbStore:
                     book_data.get('added_time', datetime.now().isoformat()),
                     book_data.get('last_modified'),
                     book_data.get('current_encoding'),
-                    book_data.get('display_name')
+                    book_data.get('display_name'),
+                    book_data.get('author', ''),
+                    book_data.get('description', ''),
+                    book_data.get('custom_cover', ''),
+                    1 if book_data.get('is_favorite') else 0,
+                    book_data.get('reading_status', 'auto') or 'auto'
                 ))
                 conn.commit()
                 return True
@@ -196,7 +252,8 @@ class DbStore:
             try:
                 allowed_fields = {'file_path', 'original_encoding', 'total_chapters', 
                                   'file_size', 'word_count', 'added_time', 'last_modified',
-                                  'current_encoding', 'display_name'}
+                                  'current_encoding', 'display_name', 'author', 'description',
+                                  'custom_cover', 'is_favorite', 'reading_status'}
                 filtered = {k: v for k, v in updates.items() if k in allowed_fields}
                 if not filtered:
                     return False
@@ -224,6 +281,7 @@ class DbStore:
                 conn.execute("DELETE FROM bookmarks WHERE book_name = ?", (name,))
                 conn.execute("DELETE FROM reading_progress WHERE book_name = ?", (name,))
                 conn.execute("DELETE FROM annotations WHERE book_name = ?", (name,))
+                conn.execute("DELETE FROM book_tags WHERE book_name = ?", (name,))
                 conn.execute("DELETE FROM books WHERE name = ?", (name,))
                 conn.commit()
                 return True
@@ -252,6 +310,7 @@ class DbStore:
                 # 不显式 BEGIN：交由 sqlite3 的隐式事务，全部语句共用一个事务，commit 前失败可整体回滚
                 # 目标名若残留孤儿进度行（无对应书籍记录）会撞主键，先清掉，等价于旧代码的 INSERT OR REPLACE
                 conn.execute("DELETE FROM reading_progress WHERE book_name = ?", (new_name,))
+                conn.execute("DELETE FROM book_tags WHERE book_name = ?", (new_name,))
                 cur = conn.execute("UPDATE books SET name = ?, file_path = ? WHERE name = ?",
                                    (new_name, new_file_path, old_name))
                 if cur.rowcount != 1:
@@ -263,6 +322,8 @@ class DbStore:
                 conn.execute("UPDATE reading_progress SET book_name = ? WHERE book_name = ?",
                              (new_name, old_name))
                 conn.execute("UPDATE annotations SET book_name = ? WHERE book_name = ?",
+                             (new_name, old_name))
+                conn.execute("UPDATE book_tags SET book_name = ? WHERE book_name = ?",
                              (new_name, old_name))
                 conn.commit()
                 return True
@@ -280,6 +341,7 @@ class DbStore:
                 conn.execute("DELETE FROM bookmarks")
                 conn.execute("DELETE FROM reading_progress")
                 conn.execute("DELETE FROM annotations")
+                conn.execute("DELETE FROM book_tags")
                 conn.execute("DELETE FROM books")
                 conn.commit()
                 return True

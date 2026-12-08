@@ -82,7 +82,7 @@ function _createBookCard(book) {
     const displayName = escapeHtml(book.display_name || book.name);
     const pctNum = parseInt(book.progress) || 0;
     const [c1, c2] = getBookColor(book.name);
-    const ch = escapeHtml(book.cover_char || '?');
+    const ch = escapeHtml(bookIconText(book));
     const pctStr = escapeHtml(book.progress || '未读');
     const pctTxt = getProgressTextColor(pctNum);
     const meta = escapeHtml(book.word_count_text) + '字 · ' + escapeHtml(book.chapters) + '章';
@@ -91,9 +91,9 @@ function _createBookCard(book) {
     div.className = 'nv-card' + (book.name === lastOpenedBook ? ' reading' : '');
     div.dataset.bookName = book.name;
     div.innerHTML = `
-        <div class="nv-card-icon" style="background:linear-gradient(135deg,${c1},${c2})">${ch}</div>
-        <div class="nv-card-name">${displayName}</div>
-        <div class="nv-card-meta">${meta}</div>
+        <div class="nv-card-icon" style="${bookCoverStyle(book, c1, c2)}">${ch}</div>
+        <div class="nv-card-name">${displayName}${bookBadgesHtml(book)}</div>
+        <div class="nv-card-meta">${meta}${bookTagsHtml(book, 2)}</div>
         <div class="nv-card-pct" style="color:${pctTxt}">${pctStr}</div>
         <div class="nv-card-bar"><div class="nv-card-bar-fill" style="width:${pctNum}%;"></div></div>
     `;
@@ -104,7 +104,7 @@ function _createBookRow(book) {
     const displayName = escapeHtml(book.display_name || book.name);
     const pctNum = parseInt(book.progress) || 0;
     const [c1, c2] = getBookColor(book.name);
-    const ch = escapeHtml(book.cover_char || '?');
+    const ch = escapeHtml(bookIconText(book));
     const pctStr = escapeHtml(book.progress || '未读');
     const pctTxt = getProgressTextColor(pctNum);
     
@@ -112,10 +112,10 @@ function _createBookRow(book) {
     div.className = 'book-row' + (book.name === lastOpenedBook ? ' reading' : '');
     div.dataset.bookName = book.name;
     div.innerHTML = `
-        <div class="book-icon" style="background:linear-gradient(135deg,${c1},${c2})">${ch}</div>
+        <div class="book-icon" style="${bookCoverStyle(book, c1, c2)}">${ch}</div>
         <div class="book-info">
-            <div class="book-name">${displayName}</div>
-            <div class="book-meta">${escapeHtml(book.word_count_text)}字 · ${escapeHtml(book.chapters)}章 · ${escapeHtml(book.size || '')}<span class="format-tag">${escapeHtml(book.format || 'TXT')}</span></div>
+            <div class="book-name">${displayName}${bookBadgesHtml(book)}</div>
+            <div class="book-meta">${escapeHtml(book.word_count_text)}字 · ${escapeHtml(book.chapters)}章 · ${escapeHtml(book.size || '')}<span class="format-tag">${escapeHtml(book.format || 'TXT')}</span>${bookTagsHtml(book, 2)}</div>
             <div class="book-progress-bar"><div class="fill" style="width:${pctNum}%;"></div></div>
         </div>
         <div class="book-pct" style="color:${pctTxt}">${pctStr}</div>
@@ -129,14 +129,14 @@ function _renderGridView(el, filtered) {
         const displayName = escapeHtml(b.display_name || b.name);
         const pctNum = parseInt(b.progress) || 0;
         const [c1, c2] = getBookColor(b.name);
-        const ch = escapeHtml(b.cover_char || '?');
+        const ch = escapeHtml(bookIconText(b));
         const pctStr = escapeHtml(b.progress || '未读');
         const pctTxt = getProgressTextColor(pctNum);
         const meta = escapeHtml(b.word_count_text) + '字 · ' + escapeHtml(b.chapters) + '章';
         return '<div class="nv-card" data-book-name="' + escapeAttr(b.name) + '">' +
-            '<div class="nv-card-icon" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + ch + '</div>' +
-            '<div class="nv-card-name">' + displayName + '</div>' +
-            '<div class="nv-card-meta">' + meta + '</div>' +
+            '<div class="nv-card-icon" style="' + bookCoverStyle(b, c1, c2) + '">' + ch + '</div>' +
+            '<div class="nv-card-name">' + displayName + bookBadgesHtml(b) + '</div>' +
+            '<div class="nv-card-meta">' + meta + bookTagsHtml(b, 2) + '</div>' +
             '<div class="nv-card-pct" style="color:' + pctTxt + '">' + pctStr + '</div>' +
             '<div class="nv-card-bar"><div class="nv-card-bar-fill" style="width:' + pctNum + '%;"></div></div>' +
             '</div>';
@@ -156,13 +156,13 @@ function _renderListView(el, filtered) {
         const displayName = escapeHtml(b.display_name || b.name);
         const pctNum = parseInt(b.progress) || 0;
         const [c1, c2] = getBookColor(b.name);
-        const ch = escapeHtml(b.cover_char || '?');
+        const ch = escapeHtml(bookIconText(b));
         const pctStr = escapeHtml(b.progress || '未读');
         const pctTxt = getProgressTextColor(pctNum);
         return '<div class="book-row" data-book-name="' + escapeAttr(b.name) + '">' +
-            '<div class="book-icon" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ')">' + ch + '</div>' +
-            '<div class="book-info"><div class="book-name">' + displayName + '</div>' +
-            '<div class="book-meta">' + escapeHtml(b.word_count_text) + '字 · ' + escapeHtml(b.chapters) + '章 · ' + escapeHtml(b.size || '') + '<span class="format-tag">' + escapeHtml(b.format || 'TXT') + '</span></div>' +
+            '<div class="book-icon" style="' + bookCoverStyle(b, c1, c2) + '">' + ch + '</div>' +
+            '<div class="book-info"><div class="book-name">' + displayName + bookBadgesHtml(b) + '</div>' +
+            '<div class="book-meta">' + escapeHtml(b.word_count_text) + '字 · ' + escapeHtml(b.chapters) + '章 · ' + escapeHtml(b.size || '') + '<span class="format-tag">' + escapeHtml(b.format || 'TXT') + '</span>' + bookTagsHtml(b, 2) + '</div>' +
             '<div class="book-progress-bar"><div class="fill" style="width:' + pctNum + '%;"></div></div></div>' +
             '<div class="book-pct" style="color:' + pctTxt + '">' + pctStr + '</div></div>';
     }).join('');
@@ -187,8 +187,7 @@ function updateHero(lastRead) {
             heroBookName = book.name;
             const displayName = book.display_name || book.name;
             const [c1, c2] = getBookColor(book.name);
-            document.getElementById('heroCover').style.background = 'linear-gradient(135deg,' + c1 + ',' + c2 + ')';
-            document.getElementById('heroCover').textContent = book.cover_char || '?';
+            applyBookCoverToElement(document.getElementById('heroCover'), book, c1, c2);
             document.getElementById('heroTitle').textContent = displayName;
             document.getElementById('heroCh').textContent = book.word_count_text + '字 · ' + book.chapters + '章 · ' + book.progress;
             document.getElementById('heroBtn').dataset.book = book.name;

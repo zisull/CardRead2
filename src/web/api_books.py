@@ -3,9 +3,11 @@
 提供书籍列表、封面、统计、导入、删除、重命名等接口。
 """
 import base64
+import hashlib
 import json
 import mimetypes
 import os
+import re
 import shutil
 import sys
 import threading
@@ -85,6 +87,8 @@ class BooksMixin:
         stats_books_with_progress = 0
         # 一次取全量进度，替代每本书两次 get_progress 查询（书架 N 本 → 2N 次查询）
         all_progress = self._data_store.get_all_progress()
+        # 标签同理：一次取全量映射，避免逐本查询
+        tags_map = self._data_store.get_book_tags_map()
         for book in books:
             try:
                 if not book.file_exists():
@@ -92,7 +96,8 @@ class BooksMixin:
                     logger.debug(f"跳过文件不存在: {book.name} -> {book.file_path}")
                     continue
                 progress_data = all_progress.get(book.name)
-                book_info = self._serialize_single_book(book, progress_data)
+                book_info = self._serialize_single_book(
+                    book, progress_data, tags_map.get(book.name, []))
                 if book_info:
                     result.append(book_info)
                     stats_total_chapters += book_info.get('chapters', 0)
@@ -114,7 +119,8 @@ class BooksMixin:
         }
         return result, skipped_no_file, stats
 
-    def _serialize_single_book(self, book, progress_data: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    def _serialize_single_book(self, book, progress_data: Optional[Dict[str, Any]],
+                               tags: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
         has_progress = progress_data is not None
         word_count = book.word_count or 0
         if word_count >= 10000:
@@ -131,10 +137,12 @@ class BooksMixin:
         else:
             progress_text = "未读"
         display_name = book.get_display_name()
+        status, status_label = self._resolve_reading_status(book, progress_data, progress_text)
         return {
             'name': book.name,
             'display_name': display_name,
             'cover_char': _get_cover_char(display_name),
+            'cover': self._get_custom_cover_data_url(book.custom_cover),
             'pinyin_initials': _get_pinyin_initials(display_name),
             'pinyin_full': _get_pinyin_full(display_name),
             'chapters': total_chapters,
@@ -144,13 +152,90 @@ class BooksMixin:
             'progress': progress_text,
             'file_path': book.file_path,
             'format': os.path.splitext(book.file_path)[1].upper().lstrip('.') or 'TXT',
-            'last_read': progress_data.get('last_read', '') if has_progress else ''
+            'last_read': progress_data.get('last_read', '') if has_progress else '',
+            'author': book.author or '',
+            'description': book.description or '',
+            'is_favorite': bool(book.is_favorite),
+            'reading_status': book.reading_status or 'auto',
+            'status': status,
+            'status_label': status_label,
+            'tags': tags or [],
+            'tag_ids': [tag['id'] for tag in (tags or [])],
         }
+
+    _STATUS_LABELS = {
+        'unread': '未读',
+        'reading': '阅读中',
+        'finished': '已读',
+    }
+
+    def _resolve_reading_status(self, book, progress_data: Optional[Dict[str, Any]],
+                                progress_text: str) -> tuple:
+        """计算生效阅读状态
+
+        手动状态优先；「auto」时跟随进度：无进度=未读，进度 100%=已读，其余=阅读中。
+        这样既允许用户手动纠正状态，又不会让旧数据在升级后全部变成未读。
+        """
+        manual = (book.reading_status or 'auto').strip()
+        if manual in self._STATUS_LABELS:
+            return manual, self._STATUS_LABELS[manual]
+        percent = 0
+        try:
+            percent = int(str(progress_text).rstrip('%'))
+        except (TypeError, ValueError):
+            percent = 0
+        if not progress_data:
+            return 'unread', self._STATUS_LABELS['unread']
+        if percent >= 100:
+            return 'finished', self._STATUS_LABELS['finished']
+        return 'reading', self._STATUS_LABELS['reading']
+
+    # ── 自定义封面 ──
+
+    def _covers_dir(self) -> str:
+        path = os.path.join(self._dirs['imgs'], 'covers')
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def _get_custom_cover_data_url(self, cover_path: str) -> str:
+        """读取自定义封面并转 data URL，按路径 + mtime 缓存"""
+        if not cover_path:
+            return ''
+        try:
+            mtime = os.path.getmtime(cover_path)
+        except OSError:
+            return ''
+        cached = self._custom_cover_cache.get(cover_path)
+        if cached and cached[0] == mtime:
+            return cached[1]
+        data_url = self.get_image_data_url(cover_path)
+        if not data_url:
+            return ''
+        self._custom_cover_cache[cover_path] = (mtime, data_url)
+        return data_url
+
+    def _delete_custom_cover_file(self, cover_path: str) -> None:
+        """只允许删除 covers 目录内的自定义封面，避免误删用户图片"""
+        if not cover_path:
+            return
+        covers_dir = os.path.realpath(self._covers_dir())
+        target = os.path.realpath(cover_path)
+        if not target.startswith(covers_dir + os.sep):
+            return
+        with suppress(OSError):
+            os.remove(target)
+        self._custom_cover_cache.pop(cover_path, None)
 
     # ── 封面 ──
 
     def get_book_cover(self, book_name: str) -> Dict[str, Any]:
         try:
+            book = self._book_manager.get_book(book_name)
+            # 自定义封面优先于 EPUB 内嵌封面，保证书库与阅读器看到的是同一张图
+            if book and book.custom_cover:
+                custom = self._get_custom_cover_data_url(book.custom_cover)
+                if custom:
+                    return {'success': True, 'cover': custom}
             if book_name in self._cover_cache:
                 cached = self._cover_cache[book_name]
                 return {'success': bool(cached), 'cover': cached}
@@ -161,7 +246,6 @@ class BooksMixin:
                     self._cover_cache[book_name] = cover_data or ''
                     if cover_data:
                         return {'success': True, 'cover': cover_data}
-            book = self._book_manager.get_book(book_name)
             if not book or not book.file_exists():
                 self._cover_cache[book_name] = ''
                 return {'success': False, 'cover': ''}
@@ -459,6 +543,7 @@ class BooksMixin:
                         self._reader_windows[book_name].destroy()
                         del self._reader_windows[book_name]
             book = self._book_manager.get_book(book_name)
+            custom_cover = book.custom_cover if book else ''
             if book and book.file_exists():
                 abs_books_dir = os.path.abspath(self._dirs['books'])
                 abs_file_path = os.path.abspath(book.file_path)
@@ -471,6 +556,7 @@ class BooksMixin:
                 # 书签与阅读进度已在 remove_book 的同一事务内级联删除
                 self._cover_cache.pop(book_name, None)
                 self._preview_cache.pop(book_name, None)
+                self._delete_custom_cover_file(custom_cover)
                 # 清理搜索索引，避免 DB 残留膨胀 + 搜索返回已删书籍的无效结果
                 with suppress(Exception):
                     self._search_index.remove_book(book_name)
@@ -518,6 +604,9 @@ class BooksMixin:
             with suppress(Exception):
                 self._cover_cache.clear()
                 self._preview_cache.clear()
+            with suppress(Exception):
+                self._custom_cover_cache.clear()
+                shutil.rmtree(self._covers_dir(), ignore_errors=True)
             self._prune_parse_cache(allow_empty=True)
 
             # 5. 清空搜索索引（DELETE 不回收页，VACUUM 才能把 DB 还给磁盘）
@@ -607,3 +696,154 @@ class BooksMixin:
         except Exception as e:
             logger.error(f"打开目录失败: {e}")
             return False
+
+    # ── 书库增强：标签 / 收藏 / 阅读状态 / 元数据 / 封面 ──
+
+    _COVER_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'}
+    _READING_STATUSES = {'auto', 'unread', 'reading', 'finished'}
+
+    def _invalidate_book_caches(self, book_name: Optional[str] = None) -> None:
+        """书籍展示数据变化后失效书架缓存；指定书名时一并失效封面/预览缓存"""
+        self._invalidate_books_cache()
+        if book_name:
+            self._cover_cache.pop(book_name, None)
+            self._preview_cache.pop(book_name, None)
+
+    def get_tags(self) -> List[Dict[str, Any]]:
+        return self._data_store.get_tags()
+
+    def create_tag(self, name: str, color: str = '') -> Dict[str, Any]:
+        tag_name = (name or '').strip()
+        if not tag_name:
+            return {'success': False, 'error': '标签名不能为空'}
+        if len(tag_name) > 30:
+            return {'success': False, 'error': '标签名不能超过30个字符'}
+        if color and not re.match(r'^#[0-9a-fA-F]{6}$', color):
+            color = ''
+        tag = self._data_store.create_tag(tag_name, color)
+        if not tag:
+            return {'success': False, 'error': '标签已存在或创建失败'}
+        return {'success': True, 'tag': tag}
+
+    def update_tag(self, tag_id: int, name: str, color: str = '') -> Dict[str, Any]:
+        tag_name = (name or '').strip()
+        if not tag_name:
+            return {'success': False, 'error': '标签名不能为空'}
+        if len(tag_name) > 30:
+            return {'success': False, 'error': '标签名不能超过30个字符'}
+        if color and not re.match(r'^#[0-9a-fA-F]{6}$', color):
+            color = ''
+        if not self._data_store.update_tag(tag_id, tag_name, color):
+            return {'success': False, 'error': '标签不存在或名称重复'}
+        self._invalidate_books_cache()
+        return {'success': True}
+
+    def delete_tag(self, tag_id: int) -> Dict[str, Any]:
+        if not self._data_store.delete_tag(tag_id):
+            return {'success': False, 'error': '标签不存在'}
+        self._invalidate_books_cache()
+        return {'success': True}
+
+    def set_book_tags(self, book_name: str, tag_ids: List[int]) -> Dict[str, Any]:
+        if not self._book_manager.has_book(book_name):
+            return {'success': False, 'error': '书籍不存在'}
+        if not self._data_store.set_book_tags(book_name, tag_ids or []):
+            return {'success': False, 'error': '保存标签失败'}
+        self._invalidate_book_caches(book_name)
+        return {'success': True}
+
+    def set_book_favorite(self, book_name: str, favorite: bool) -> Dict[str, Any]:
+        if not self._book_manager.has_book(book_name):
+            return {'success': False, 'error': '书籍不存在'}
+        if not self._data_store.update_book(book_name, {'is_favorite': 1 if favorite else 0}):
+            return {'success': False, 'error': '更新收藏失败'}
+        self._invalidate_book_caches(book_name)
+        return {'success': True, 'is_favorite': bool(favorite)}
+
+    def set_reading_status(self, book_name: str, status: str) -> Dict[str, Any]:
+        if status not in self._READING_STATUSES:
+            return {'success': False, 'error': '无效的阅读状态'}
+        if not self._book_manager.has_book(book_name):
+            return {'success': False, 'error': '书籍不存在'}
+        if not self._data_store.update_book(book_name, {'reading_status': status}):
+            return {'success': False, 'error': '更新阅读状态失败'}
+        self._invalidate_book_caches(book_name)
+        return {'success': True}
+
+    def update_book_metadata(self, book_name: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """编辑显示名、作者与简介；空显示名表示回退到文件名"""
+        if not self._book_manager.has_book(book_name):
+            return {'success': False, 'error': '书籍不存在'}
+        if not isinstance(updates, dict):
+            return {'success': False, 'error': '参数错误'}
+
+        clean: Dict[str, Any] = {}
+        if 'display_name' in updates:
+            display_name = str(updates.get('display_name') or '').strip()
+            if len(display_name) > 100:
+                return {'success': False, 'error': '显示名称不能超过100个字符'}
+            clean['display_name'] = display_name or None
+        if 'author' in updates:
+            author = str(updates.get('author') or '').strip()
+            if len(author) > 100:
+                return {'success': False, 'error': '作者不能超过100个字符'}
+            clean['author'] = author
+        if 'description' in updates:
+            description = str(updates.get('description') or '').strip()
+            if len(description) > 2000:
+                return {'success': False, 'error': '简介不能超过2000个字符'}
+            clean['description'] = description
+        if not clean:
+            return {'success': False, 'error': '没有可保存的字段'}
+        if not self._data_store.update_book(book_name, clean):
+            return {'success': False, 'error': '保存失败'}
+        self._invalidate_book_caches(book_name)
+        return {'success': True}
+
+    def set_book_cover(self, book_name: str, content_base64: str,
+                       filename: str = '') -> Dict[str, Any]:
+        """保存前端 FileReader 传来的自定义封面"""
+        book = self._book_manager.get_book(book_name)
+        if not book:
+            return {'success': False, 'error': '书籍不存在'}
+        ext = Path(filename or '').suffix.lower()
+        if ext not in self._COVER_EXTENSIONS:
+            return {'success': False, 'error': '不支持的图片格式'}
+        try:
+            raw = base64.b64decode(content_base64 or '')
+        except Exception:
+            return {'success': False, 'error': '图片数据无效'}
+        if not raw:
+            return {'success': False, 'error': '图片数据为空'}
+        if len(raw) > _MAX_IMAGE_SIZE:
+            return {'success': False, 'error': '图片不能超过5MB'}
+        digest = hashlib.sha256(raw).hexdigest()[:16]
+        destination = os.path.join(self._covers_dir(), f'{digest}{ext}')
+        try:
+            if not os.path.isfile(destination):
+                with open(destination, 'wb') as f:
+                    f.write(raw)
+        except OSError as e:
+            logger.error(f"写入自定义封面失败: {e}")
+            return {'success': False, 'error': '保存封面失败'}
+
+        old_cover = book.custom_cover
+        if not self._data_store.update_book(book_name, {'custom_cover': destination}):
+            return {'success': False, 'error': '保存封面失败'}
+        if old_cover and old_cover != destination:
+            self._delete_custom_cover_file(old_cover)
+        self._invalidate_book_caches(book_name)
+        return {'success': True, 'cover': self._get_custom_cover_data_url(destination),
+                'path': destination}
+
+    def clear_book_cover(self, book_name: str) -> Dict[str, Any]:
+        book = self._book_manager.get_book(book_name)
+        if not book:
+            return {'success': False, 'error': '书籍不存在'}
+        old_cover = book.custom_cover
+        if not self._data_store.update_book(book_name, {'custom_cover': ''}):
+            return {'success': False, 'error': '清除封面失败'}
+        self._delete_custom_cover_file(old_cover)
+        self._invalidate_book_caches(book_name)
+        return {'success': True}
+
