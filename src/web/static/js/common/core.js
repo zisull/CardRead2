@@ -125,6 +125,7 @@ function navTo(page) {
             if (typeof _loadTtsCardValues === 'function') _loadTtsCardValues();
             if (typeof _loadStorageCard === 'function') _loadStorageCard();
             if (typeof _loadWindowCard === 'function') _loadWindowCard();
+            if (typeof _loadBackupSyncCard === 'function') _loadBackupSyncCard();
             renderThemeGrid();
             renderLayoutSelector();
             if (typeof loadFontList === 'function') loadFontList();
