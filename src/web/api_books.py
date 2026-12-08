@@ -19,8 +19,9 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from src.config import (
-    EPUB_EXTENSIONS, MARKDOWN_EXTENSIONS, MOBI_EXTENSIONS, PDF_EXTENSIONS,
-    SUPPORTED_EXTENSIONS, TEXT_EXTENSIONS,
+    CBZ_EXTENSIONS, COVER_EXTENSIONS, DOCX_EXTENSIONS, EPUB_EXTENSIONS,
+    FB2_EXTENSIONS, HTML_EXTENSIONS, MARKDOWN_EXTENSIONS, MOBI_EXTENSIONS,
+    PDF_EXTENSIONS, RTF_EXTENSIONS, SUPPORTED_EXTENSIONS, TEXT_EXTENSIONS,
 )
 from src.web.api_helpers import (
     _MAX_IMPORT_SIZE, _MAX_IMAGE_SIZE, _MAX_IMAGE_DATA_URL_SIZE,
@@ -258,7 +259,7 @@ class BooksMixin:
             if not book or not book.file_exists():
                 self._cover_cache[book_name] = ''
                 return {'success': False, 'cover': ''}
-            if not book.file_path.lower().endswith(('.epub', '.mobi', '.pdb')):
+            if Path(book.file_path).suffix.lower() not in COVER_EXTENSIONS:
                 self._cover_cache[book_name] = ''
                 return {'success': False, 'cover': ''}
             from src.parsers.registry import get_registry
@@ -380,6 +381,11 @@ class BooksMixin:
                 f'EPUB ({_ext_pattern(EPUB_EXTENSIONS)})',
                 f'MOBI ({_ext_pattern(MOBI_EXTENSIONS)})',
                 f'PDF ({_ext_pattern(PDF_EXTENSIONS)})',
+                f'DOCX ({_ext_pattern(DOCX_EXTENSIONS)})',
+                f'HTML ({_ext_pattern(HTML_EXTENSIONS)})',
+                f'FB2 ({_ext_pattern(FB2_EXTENSIONS)})',
+                f'CBZ 漫画 ({_ext_pattern(CBZ_EXTENSIONS)})',
+                f'RTF ({_ext_pattern(RTF_EXTENSIONS)})',
                 '所有文件 (*.*)',
             ),
         )

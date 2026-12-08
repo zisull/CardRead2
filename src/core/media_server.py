@@ -19,10 +19,13 @@ _MIME = {
     '.mp3': 'audio/mpeg',
     '.ogg': 'audio/ogg',
     '.m4a': 'audio/mp4',
-    '.png': 'image/png',
+    # PDF 页图与 CBZ 漫画页面
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.gif': 'image/gif',
     '.webp': 'image/webp',
+    '.bmp': 'image/bmp',
 }
 
 # 页面图片生成后内容不再变化，允许浏览器缓存；朗读音频仍走 no-store

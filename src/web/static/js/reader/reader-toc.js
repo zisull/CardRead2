@@ -16,7 +16,7 @@
             }
             const totalText = isPdfMode
                 ? ((pdfOutline.length || pdfPageCount) + (pdfOutline.length ? '项' : '页'))
-                : (chapters.length + '章');
+                : (isPagedMode ? (pagedPageCount + '页') : (chapters.length + '章'));
             document.getElementById('tocCount').textContent = query
                 ? (visibleCount + '项')
                 : totalText;
@@ -52,6 +52,7 @@
 
         function renderToc(force) {
             if (isPdfMode) { renderPdfToc(force); return; }
+            if (isPagedMode) { renderPagedToc(force); return; }
             const el = document.getElementById('tocList');
             if (!el) return;
             document.getElementById('tocCount').textContent = chapters.length + '章';
@@ -107,6 +108,10 @@
                 el.textContent = pdfTitleForPage(pdfCurrentPage) || ('第 ' + (pdfCurrentPage + 1) + ' 页');
                 return;
             }
+            if (isPagedMode) {
+                el.textContent = pagedTitleForPage(pagedCurrentPage);
+                return;
+            }
             const title = chapters[currentChapter] ? chapters[currentChapter].title : '';
             const text = title || ('第' + (currentChapter + 1) + '章');
             el.textContent = text;
@@ -123,7 +128,8 @@
             const ratio = getChapterRatio();
             updateHud(ratio);
             if (bookName) {
-                const chapterForSave = isPdfMode ? pdfCurrentPage : currentChapter;
+                const chapterForSave = isPdfMode ? pdfCurrentPage
+                    : (isPagedMode ? pagedCurrentPage : currentChapter);
                 clearTimeout(_progressSaveTimer);
                 _progressSaveTimer = setTimeout(() => {
                     api().update_reading_progress(bookName, chapterForSave, Math.round(ratio * 100000)).catch(() => {});
@@ -135,6 +141,11 @@
             if (isPdfMode) {
                 if ($el.prevBtn) $el.prevBtn.disabled = pdfCurrentPage <= 0;
                 if ($el.nextBtn) $el.nextBtn.disabled = pdfCurrentPage >= pdfPageCount - 1;
+                return;
+            }
+            if (isPagedMode) {
+                if ($el.prevBtn) $el.prevBtn.disabled = pagedCurrentPage <= 0;
+                if ($el.nextBtn) $el.nextBtn.disabled = pagedCurrentPage >= pagedPageCount - 1;
                 return;
             }
             if ($el.prevBtn) $el.prevBtn.disabled = currentChapter <= 0;

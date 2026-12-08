@@ -14,9 +14,10 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from src.config import (
-    DEFAULT_SETTINGS, MAIN_WINDOW_HEIGHT, PDF_EXTENSIONS,
+    CBZ_EXTENSIONS, DEFAULT_SETTINGS, MAIN_WINDOW_HEIGHT, PDF_EXTENSIONS,
     SEARCH_MAX_RESULTS_DEFAULT, SEARCH_MAX_RESULTS_LIMIT,
 )
+from src.core.cbz_engine import CbzEngine
 from src.core.pdf_engine import PdfEngine
 from src.core.reading_engine import ReadingEngine
 from src.utils.file_utils import get_bundle_base_path
@@ -105,9 +106,11 @@ class ReaderMixin:
                 return {'success': False, 'error': '未找到书籍', 'code': ErrorCode.BOOK_NOT_FOUND}
             with self._engines_lock:
                 if book_name not in self._reading_engines:
-                    is_pdf = os.path.splitext(book.file_path)[1].lower() in PDF_EXTENSIONS
-                    if is_pdf:
+                    ext = os.path.splitext(book.file_path)[1].lower()
+                    if ext in PDF_EXTENSIONS:
                         engine = PdfEngine(cache_dir=self._dirs.get('cache'))
+                    elif ext in CBZ_EXTENSIONS:
+                        engine = CbzEngine(cache_dir=self._dirs.get('cache'))
                     else:
                         engine = ReadingEngine(cache_dir=self._dirs.get('cache'))
                     theme_colors = self._get_theme_colors()
@@ -147,9 +150,9 @@ class ReaderMixin:
             logger.warning(f"校正书籍元数据失败: {book_name}: {e}")
 
     def _index_book_async(self, book_name: str, engine: ReadingEngine):
-        if getattr(engine, 'is_pdf', False):
-            # 首版 PDF 不做文本检索/TTS，页面正文重排也不是阅读路径
-            logger.debug(f"PDF 跳过文本索引: {book_name}")
+        if getattr(engine, 'is_pdf', False) or getattr(engine, 'is_paged', False):
+            # PDF 首版与漫画页都没有可检索文本
+            logger.debug(f"分页格式跳过文本索引: {book_name}")
             return
 
         def _do_index():
@@ -301,9 +304,9 @@ class ReaderMixin:
             'reader_bg_opacity': all_settings.get('reader_bg_opacity', all_settings.get('background_opacity', 0.08)),
         }
 
-    def _get_pdf_display_data(self, book_name: str, engine: PdfEngine,
-                              progress_data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-        """PDF 阅读窗口只拿页数、页面尺寸、大纲和当前页，不返回文本章节"""
+    def _get_paged_display_data(self, book_name: str, engine,
+                                progress_data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """PDF/CBZ 分页格式只返回页数、页面尺寸、大纲和当前页，不返回文本章节"""
         page_count = engine.chapter_count
         chapter = progress_data.get('chapter', 0) if progress_data else 0
         try:
@@ -315,7 +318,8 @@ class ReaderMixin:
         return {
             'success': True,
             'book_name': book_name,
-            'is_pdf': True,
+            'is_pdf': bool(getattr(engine, 'is_pdf', False)),
+            'is_paged': bool(getattr(engine, 'is_paged', False)),
             'chapter_title': engine.get_chapter_title(page),
             'current_chapter': page,
             'current_page': page,
@@ -327,14 +331,14 @@ class ReaderMixin:
         }
 
     def _get_book_display_data(self, book_name: str) -> Dict[str, Any]:
-        pdf_payload = None
+        paged_payload = None
         with self._engines_lock:
             if book_name not in self._reading_engines:
                 return {'success': False, 'error': '书籍未加载'}
             engine = self._reading_engines[book_name]
             progress_data = self._data_store.get_progress(book_name)
-            if getattr(engine, 'is_pdf', False):
-                pdf_payload = self._get_pdf_display_data(book_name, engine, progress_data)
+            if getattr(engine, 'is_pdf', False) or getattr(engine, 'is_paged', False):
+                paged_payload = self._get_paged_display_data(book_name, engine, progress_data)
             else:
                 chapter_count = engine.chapter_count
                 meta = self._get_reader_meta(engine)
@@ -344,9 +348,9 @@ class ReaderMixin:
                 current_chapter = engine.current_chapter
         all_settings = self._data_store.get_all_settings()
         settings = self._reader_settings_payload(all_settings)
-        if pdf_payload is not None:
-            pdf_payload['settings'] = settings
-            return pdf_payload
+        if paged_payload is not None:
+            paged_payload['settings'] = settings
+            return paged_payload
         scroll_percent = progress_data.get('scroll_percent', 0) if progress_data else 0
         return {
             'success': True,
@@ -362,21 +366,16 @@ class ReaderMixin:
             'settings': settings,
         }
 
-    def get_pdf_page(self, book_name: str, page_index: int,
-                     width: int = 1200) -> Dict[str, Any]:
-        """按需渲染 PDF 页面，返回本地 http 地址
-
-        页面 PNG 落在缓存目录，由 loopback media_server 提供，
-        前端只拿 URL，不把 base64 塞进 HTML。
-        """
+    def _get_page_image(self, book_name: str, page_index: int, width: int,
+                        page_flag: str, not_loaded_error: str) -> Dict[str, Any]:
         try:
             with self._engines_lock:
                 engine = self._reading_engines.get(book_name)
-            if not engine or not getattr(engine, 'is_pdf', False):
-                return {'success': False, 'error': 'PDF 未加载'}
+            if not engine or not getattr(engine, page_flag, False):
+                return {'success': False, 'error': not_loaded_error}
             info = engine.render_page(int(page_index), width)
             if not info:
-                return {'success': False, 'error': '页面渲染失败'}
+                return {'success': False, 'error': '页面加载失败'}
             from src.core.media_server import ensure_server
             base = ensure_server(engine.page_dir)
             return {
@@ -387,8 +386,22 @@ class ReaderMixin:
                 'height': info.get('height', 0),
             }
         except Exception as e:
-            logger.error(f"获取 PDF 页面失败: {e}")
+            logger.error(f"获取页面失败: {e}")
             return {'success': False, 'error': str(e)}
+
+    def get_pdf_page(self, book_name: str, page_index: int,
+                     width: int = 1200) -> Dict[str, Any]:
+        """按需渲染 PDF 页面，返回本地 http 地址
+
+        页面 PNG 落在缓存目录，由 loopback media_server 提供，
+        前端只拿 URL，不把 base64 塞进 HTML。
+        """
+        return self._get_page_image(book_name, page_index, width, 'is_pdf', 'PDF 未加载')
+
+    def get_paged_page(self, book_name: str, page_index: int,
+                       width: int = 1200) -> Dict[str, Any]:
+        """按需解压 CBZ 页面并返回本地 http 地址"""
+        return self._get_page_image(book_name, page_index, width, 'is_paged', '分页书籍未加载')
 
     def get_book_display_data(self, book_name: str) -> Dict[str, Any]:
         return self._get_book_display_data(book_name)
@@ -421,8 +434,8 @@ class ReaderMixin:
                 if book_name not in self._reading_engines:
                     return {'success': False, 'error': '书籍未加载', 'code': ErrorCode.BOOK_NOT_FOUND}
                 engine = self._reading_engines[book_name]
-                if getattr(engine, 'is_pdf', False):
-                    return {'success': False, 'error': 'PDF 使用按页渲染接口'}
+                if getattr(engine, 'is_pdf', False) or getattr(engine, 'is_paged', False):
+                    return {'success': False, 'error': 'PDF/分页格式使用按页接口'}
                 total = engine.chapter_count
             start = max(0, min(start, total - 1))
             end = min(start + count, total)
@@ -454,8 +467,9 @@ class ReaderMixin:
                 return {'success': True, 'results': [], 'total': 0}
             with self._engines_lock:
                 current_engine = self._reading_engines.get(book_name)
-            if current_engine is not None and getattr(current_engine, 'is_pdf', False):
-                return {'success': False, 'error': 'PDF 首版暂不支持全文检索',
+            if current_engine is not None and (getattr(current_engine, 'is_pdf', False)
+                                               or getattr(current_engine, 'is_paged', False)):
+                return {'success': False, 'error': '该格式暂不支持全文检索',
                         'results': [], 'total': 0}
             max_results = min(max(1, max_results), SEARCH_MAX_RESULTS_LIMIT)
             if self._search_index.is_indexed(book_name):
@@ -539,7 +553,8 @@ class ReaderMixin:
                     'unindexed_books': sum(
                         1 for b in books
                         if b.name not in indexed
-                        and os.path.splitext(b.file_path)[1].lower() not in PDF_EXTENSIONS)}
+                        and os.path.splitext(b.file_path)[1].lower()
+                        not in (PDF_EXTENSIONS | CBZ_EXTENSIONS))}
         except Exception as e:
             logger.error(f"跨书检索失败: {e}")
             return {**empty, 'success': False, 'error': str(e)}
@@ -583,7 +598,8 @@ class ReaderMixin:
             if state['running']:
                 return {'success': False, 'error': '已有索引任务在进行'}
             pending = [b for b in self._book_manager.get_all_books_list()
-                       if os.path.splitext(b.file_path)[1].lower() not in PDF_EXTENSIONS
+                       if os.path.splitext(b.file_path)[1].lower()
+                       not in (PDF_EXTENSIONS | CBZ_EXTENSIONS)
                        and not self._search_index.is_indexed(b.name)]
             state.update(running=True, total=len(pending), done=0, current='', error='')
         if not pending:
@@ -636,7 +652,7 @@ class ReaderMixin:
                 if book_name not in self._reading_engines:
                     return []
                 engine = self._reading_engines[book_name]
-                if getattr(engine, 'is_pdf', False):
+                if getattr(engine, 'is_pdf', False) or getattr(engine, 'is_paged', False):
                     return []
                 meta = self._get_reader_meta(engine)
                 result = []

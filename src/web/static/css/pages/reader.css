@@ -934,3 +934,34 @@
             border-radius: 4px;
             transition: background 0.2s ease;
         }
+
+        /* ── 分页图片模式（CBZ） ── */
+        body.paged-mode .text {
+            max-width: none;
+            white-space: normal;
+            padding-left: 0;
+            padding-right: 0;
+        }
+        body.paged-mode .content-area { padding-bottom: 54px; }
+        .paged-content { padding-top: 0; }
+        .paged-pages {
+            display: flex; flex-direction: column; align-items: center;
+            gap: 10px; padding: 10px 0;
+        }
+        .paged-page {
+            position: relative; width: 100%; max-width: 860px;
+            display: flex; align-items: center; justify-content: center;
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 6px; overflow: hidden;
+        }
+        .paged-page img { display: block; width: 100%; height: auto; }
+        .paged-page.loaded { aspect-ratio: auto !important; }
+        .paged-page-placeholder {
+            padding: 28px 0; color: var(--tip); font-size: 12px; letter-spacing: 1px;
+        }
+        .paged-page.error { aspect-ratio: auto !important; min-height: 72px; }
+        .paged-page-error {
+            padding: 22px; color: #e06c75; font-size: 12px; cursor: pointer;
+        }
+        .paged-page-error:hover { color: #ff8a93; }

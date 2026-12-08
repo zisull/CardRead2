@@ -101,7 +101,7 @@
                 }
                 if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
                     e.preventDefault();
-                    if (isPdfMode) { showToast('PDF 首版暂不支持全文检索'); return; }
+                    if (isPdfMode || isPagedMode) { showToast('该格式暂不支持全文检索'); return; }
                     toggleSearch();
                     return;
                 }

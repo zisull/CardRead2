@@ -18,6 +18,9 @@ dependencies = [
     "Pillow>=10.0",
     "mistune",
     "pypinyin",
+    "mammoth>=1.8",
+    "striprtf>=0.0.26",
+    "imagesize>=1.4",
 ]
 
 [project.scripts]

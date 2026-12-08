@@ -15,6 +15,7 @@ from loguru import logger
 
 from src.config import MAX_IMAGE_SIZE, MAX_EPUB_SINGLE_IMAGE, MAX_CHAPTER_IMAGE_TOTAL
 
+from . import html_clean
 from .base_parser import BaseParser, ParseResult, ChapterData
 from .registry import register_parser
 
@@ -289,24 +290,8 @@ class EpubParser(BaseParser):
         return mime_map.get(ext, 'image/png')
 
     def _extract_text(self, soup: BeautifulSoup) -> str:
-        """从 HTML 提取纯文本"""
-        # 移除脚本和样式
-        for tag in soup.find_all(['script', 'style']):
-            tag.decompose()
-        
-        # 获取文本
-        text = soup.get_text(separator='\n')
-        
-        # 清理文本
-        lines = []
-        for line in text.split('\n'):
-            stripped = line.strip()
-            if stripped:
-                lines.append(stripped)
-            elif lines and lines[-1] != '':
-                lines.append('')
-        
-        return '\n'.join(lines).strip()
+        """从 HTML 提取纯文本（复用共享清洗规则）"""
+        return html_clean.extract_text(soup)
 
     def _extract_title(self, soup: BeautifulSoup, item: epub.EpubItem, chapters: List[ChapterData], book_title: str = '') -> str:
         """从 HTML 提取标题"""
@@ -370,93 +355,22 @@ class EpubParser(BaseParser):
         
         return f"第{len(chapters) + 1}章"
 
-    _BLOCK_TAGS = frozenset({
-        'p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-        'ul', 'ol', 'li', 'table', 'pre', 'blockquote',
-        'section', 'article', 'header', 'footer', 'nav',
-        'aside', 'figure', 'figcaption', 'details', 'summary',
-        'hr', 'dl', 'dt', 'dd',
-    })
+    _BLOCK_TAGS = html_clean.BLOCK_TAGS
 
     def _get_body_html(self, soup: BeautifulSoup, name_to_chapter: dict = None) -> str:
-        """获取处理后的 body HTML"""
-        body = soup.find('body')
-        if not body:
-            body = soup
-
-        for tag in body.find_all(['script', 'style', 'link', 'iframe', 'object', 'embed']):
-            tag.decompose()
-
-        for tag in body.find_all(True):
-            for attr in list(tag.attrs):
-                # 书籍文件本身可能内嵌事件处理器（onerror 等），渲染层不需要也不应执行
-                if attr in ('style', 'class') or attr.lower().startswith('on'):
-                    del tag[attr]
-
-        if name_to_chapter:
-            for a in body.find_all('a'):
-                href = a.get('href', '').strip()
-                if not href or href.startswith(('http://', 'https://', '#', 'mailto:')):
-                    continue
-                if href.lower().startswith('javascript:'):
-                    a.unwrap()
-                    continue
-                parts = href.split('#', 1)
-                file_part = parts[0]
-                anchor_part = parts[1] if len(parts) > 1 else ''
-                clean = file_part.removeprefix('./')
-                idx = name_to_chapter.get(clean)
-                if idx is None:
-                    idx = name_to_chapter.get(os.path.basename(clean))
-                if idx is not None:
-                    a['href'] = f'#ch-{idx}' + (f'#{anchor_part}' if anchor_part else '')
-
-        for div in body.find_all('div'):
-            has_block = any(
-                child.name in self._BLOCK_TAGS
-                for child in div.children
-                if hasattr(child, 'name') and child.name
-            )
-            if not has_block:
-                div.name = 'p'
-
-        self._clean_paragraphs(body)
-
-        return str(body).strip()
+        """获取处理后的 body HTML（复用共享清洗规则）"""
+        return html_clean.body_html(soup, name_to_chapter)
 
     def _clean_paragraphs(self, body):
-        for p in body.find_all('p'):
-            text = p.get_text(strip=True)
-            if not text:
-                has_img = p.find('img')
-                if not has_img:
-                    p.decompose()
-
-        for br in body.find_all('br'):
-            prev = br.previous_sibling
-            nxt = br.next_sibling
-            if self._is_block_sibling(prev) or self._is_block_sibling(nxt):
-                br.decompose()
-                continue
-            if self._is_br(prev) or self._is_br(nxt):
-                br.decompose()
-
-        for p in body.find_all('p'):
-            children = list(p.children)
-            if len(children) == 1 and self._is_br(children[0]):
-                p.decompose()
+        html_clean.clean_paragraphs(body)
 
     @staticmethod
     def _is_block_sibling(node):
-        if node is None:
-            return True
-        if hasattr(node, 'name') and node.name in ('p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'table', 'pre', 'blockquote', 'section', 'hr'):
-            return True
-        return False
+        return html_clean._is_block_sibling(node)
 
     @staticmethod
     def _is_br(node):
-        return hasattr(node, 'name') and node.name == 'br'
+        return html_clean._is_br(node)
 
     def get_cover_image(self, file_path: str) -> Optional[str]:
         try:

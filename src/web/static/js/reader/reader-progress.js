@@ -2,6 +2,7 @@
 
         async function scrollToChapter(ch, fromTTS) {
             if (isPdfMode) { pdfGotoPage(ch, 0); return; }
+            if (isPagedMode) { pagedGotoPage(ch, 0); return; }
             // 手动换章时停止朗读，避免声音还停在上一章
             if (!fromTTS && _ttsActive) stopTTS();
             const anchor = document.getElementById('ch-' + ch);
@@ -49,6 +50,15 @@
                 updateLastReadBtn();
                 return;
             }
+            if (isPagedMode) {
+                _lastReadPos = {
+                    page: pagedCurrentPage,
+                    ratio: pagedPageRatio,
+                    title: pagedTitleForPage(pagedCurrentPage)
+                };
+                updateLastReadBtn();
+                return;
+            }
             const ratio = getChapterRatio();
             _lastReadPos = {
                 chapter: currentChapter,
@@ -66,6 +76,11 @@
             updateLastReadBtn();
             if (isPdfMode) {
                 pdfGotoPage(target.page, target.ratio || 0);
+                showToast('已返回: ' + target.title);
+                return;
+            }
+            if (isPagedMode) {
+                pagedGotoPage(target.page, target.ratio || 0);
                 showToast('已返回: ' + target.title);
                 return;
             }
@@ -104,6 +119,7 @@
 
         function detectCurrentChapter() {
             if (isPdfMode) { detectPdfPage(); return; }
+            if (isPagedMode) { detectPagedPage(); return; }
             const anchors = getAnchors();
             if (anchors.length === 0) return;
             const scrollTop = $el.readerContent.scrollTop + 80;
@@ -257,6 +273,12 @@
                 pdfGotoPage(page, Math.max(0, Math.min(1, pos - page)));
                 return;
             }
+            if (isPagedMode) {
+                const pos = pct / 100 * pagedPageCount;
+                const page = Math.min(pagedPageCount - 1, Math.floor(pos));
+                pagedGotoPage(page, Math.max(0, Math.min(1, pos - page)));
+                return;
+            }
             let targetChapter = 0;
             let ratio = pct / 100;
             if (totalWords > 0 && wordOffsets.length > 1) {
@@ -294,6 +316,7 @@
         function updateHud(ratio) {
             if (!$el.progressHud) return;
             if (isPdfMode) { updatePdfHud(ratio); return; }
+            if (isPagedMode) { updatePagedHud(ratio); return; }
             const pct = getGlobalPercent(ratio);
             const pctText = Math.round(pct) + '%';
             let title = '';
