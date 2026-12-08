@@ -4,7 +4,6 @@
 CBZ 的每一页是压缩包里的图片，打开时只记录条目名；滚动到哪一页就把
 那一页解压到缓存目录，再交给 media_server 以本地 http URL 提供。
 """
-import hashlib
 import os
 import tempfile
 import threading
@@ -15,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from src.parsers.cbz_parser import IMAGE_EXTENSIONS, list_page_names
+from src.utils.file_utils import page_cache_key
 
 try:
     # imagesize 是纯 Python 的 MIT 依赖，只读图片头，不引入 Pillow
@@ -26,6 +26,9 @@ except Exception:  # pragma: no cover
 _EXTRACT_LOCK = threading.RLock()
 
 _DEFAULT_SIZE = (1000.0, 1414.0)
+
+# 单页解压后的上限：正常扫描页远小于这个值，超过则视为异常压缩包
+_MAX_PAGE_BYTES = 40 * 1024 * 1024
 
 
 class _ChapterParserShim:
@@ -90,7 +93,7 @@ class CbzEngine:
 
         self._zip = zf
         self._book = book
-        self._book_key = self._make_book_key(book.file_path)
+        self._book_key = page_cache_key(book.file_path)
         self._names = names
         self._page_sizes = []
         self.current_chapter = max(0, min(int(chapter or 0), len(names) - 1))
@@ -166,6 +169,9 @@ class CbzEngine:
         for read_all in (False, True):
             try:
                 if read_all:
+                    if self._zip.getinfo(name).file_size > _MAX_PAGE_BYTES:
+                        logger.warning(f"CBZ 页面解压后过大，已跳过: {name}")
+                        continue
                     data = self._zip.read(name)
                 else:
                     with self._zip.open(name) as f:
@@ -179,8 +185,13 @@ class CbzEngine:
         return list(_DEFAULT_SIZE)
 
     @property
+    def page_root(self) -> str:
+        """所有书籍页图缓存的公共根目录（media_server 以它为根共享一个服务）"""
+        return self._cache_dir
+
+    @property
     def page_dir(self) -> str:
-        path = os.path.join(self._cache_dir, 'cbz_pages', self._book_key or 'unknown')
+        path = os.path.join(self.page_root, 'cbz_pages', self._book_key or 'unknown')
         os.makedirs(path, exist_ok=True)
         return path
 
@@ -205,7 +216,13 @@ class CbzEngine:
 
         with _EXTRACT_LOCK:
             try:
+                if self._zip.getinfo(name).file_size > _MAX_PAGE_BYTES:
+                    logger.warning(f"CBZ 页面解压后过大，已跳过: {name}")
+                    return None
                 data = self._zip.read(name)
+                if len(data) > _MAX_PAGE_BYTES:
+                    logger.warning(f"CBZ 页面解压后过大，已跳过: {name}")
+                    return None
                 tmp_path = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
                 with open(tmp_path, 'wb') as f:
                     f.write(data)
@@ -215,12 +232,3 @@ class CbzEngine:
             except Exception as e:
                 logger.warning(f"解压 CBZ 页面失败: {name}: {e}")
                 return None
-
-    @staticmethod
-    def _make_book_key(file_path: str) -> str:
-        try:
-            stat = os.stat(file_path)
-            seed = f"{os.path.abspath(file_path)}|{stat.st_size}|{stat.st_mtime_ns}"
-        except OSError:
-            seed = os.path.abspath(file_path)
-        return hashlib.md5(seed.encode('utf-8')).hexdigest()[:12]

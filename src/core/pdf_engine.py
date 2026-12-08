@@ -8,13 +8,14 @@
 
 首版不处理密码、OCR、文本重排、跨页段落合并；这些都在方案文档里明确为不做项。
 """
-import hashlib
 import os
 import tempfile
 import threading
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
+
+from src.utils.file_utils import page_cache_key
 
 try:
     import pypdfium2 as _pdfium
@@ -107,7 +108,7 @@ class PdfEngine:
 
         self._doc = doc
         self._book = book
-        self._book_key = self._make_book_key(book.file_path)
+        self._book_key = page_cache_key(book.file_path)
         self._word_count = int(book.word_count or 0)
         self._outline = None
         self._page_sizes = []
@@ -226,9 +227,14 @@ class PdfEngine:
     # ── 页面渲染 ──
 
     @property
+    def page_root(self) -> str:
+        """所有书籍页图缓存的公共根目录（media_server 以它为根共享一个服务）"""
+        return self._cache_dir
+
+    @property
     def page_dir(self) -> str:
-        """当前书籍的页面缓存目录（同时作为 media_server 的根目录）"""
-        path = os.path.join(self._cache_dir, 'pdf_pages', self._book_key or 'unknown')
+        """当前书籍的页面缓存目录"""
+        path = os.path.join(self.page_root, 'pdf_pages', self._book_key or 'unknown')
         os.makedirs(path, exist_ok=True)
         return path
 
@@ -311,12 +317,3 @@ class PdfEngine:
         steps = round(value / PDF_RENDER_WIDTH_STEP)
         return max(PDF_RENDER_WIDTH_MIN,
                    min(PDF_RENDER_WIDTH_MAX, steps * PDF_RENDER_WIDTH_STEP))
-
-    @staticmethod
-    def _make_book_key(file_path: str) -> str:
-        try:
-            stat = os.stat(file_path)
-            seed = f"{os.path.abspath(file_path)}|{stat.st_size}|{stat.st_mtime_ns}"
-        except OSError:
-            seed = os.path.abspath(file_path)
-        return hashlib.md5(seed.encode('utf-8')).hexdigest()[:12]

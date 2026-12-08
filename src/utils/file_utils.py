@@ -2,10 +2,24 @@
 
 提供路径处理、目录管理等通用文件操作功能。
 """
+import hashlib
 import os
 import sys
 import tempfile
 from pathlib import Path
+
+
+def page_cache_key(file_path: str) -> str:
+    """分页格式（PDF/CBZ）页图缓存目录的键
+
+    路径、大小或修改时间任一变化都视为不同文件，旧页图缓存随之失效。
+    """
+    try:
+        stat = os.stat(file_path)
+        seed = f"{os.path.abspath(file_path)}|{stat.st_size}|{stat.st_mtime_ns}"
+    except OSError:
+        seed = os.path.abspath(file_path)
+    return hashlib.md5(seed.encode('utf-8')).hexdigest()[:12]
 
 
 def get_tts_temp_dir() -> str:

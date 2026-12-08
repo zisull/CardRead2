@@ -277,7 +277,13 @@ class SyncMixin:
             helper = self._library_backup()
             package, fingerprint, stats = helper.build_package_bytes()
             client.ensure_directory(remote_path)
-            uploaded = client.upload(remote_path, package)
+            # 把刚才 HEAD 看到的版本带进 PUT：即使中间被其它设备更新，也会以 412 失败
+            uploaded = client.upload(
+                remote_path, package,
+                if_match=str(remote.get('etag') or ''),
+                if_none_match=not remote.get('exists'),
+                if_unmodified_since=str(remote.get('last_modified') or ''),
+            )
             version = str(uploaded.get('version') or remote.get('version') or '')
             synced_at = _now_iso()
             self._data_store.update_settings({

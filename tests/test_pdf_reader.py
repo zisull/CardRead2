@@ -4,13 +4,16 @@
 加密、OCR、文本重排等明确不做项不在测试范围内。
 """
 import os
+import threading
 import urllib.request
+from urllib.parse import urlparse
 
 import pytest
 
 from src.config import SUPPORTED_EXTENSIONS
 from src.models.book import Book
 from src.parsers.parser_factory import ParserFactory
+from src.web.api_reader import ReaderMixin
 
 pdfium = pytest.importorskip("pypdfium2")
 
@@ -101,3 +104,41 @@ class TestPdfEngine:
         book = Book(name='broken', file_path=str(broken))
         assert engine.load_book(book) is False
         assert engine.last_error
+
+
+class _PagedEngine:
+    is_pdf = True
+
+    def __init__(self, root, key):
+        self.page_root = root
+        self._key = key
+
+    def render_page(self, index, width):
+        page_dir = os.path.join(self.page_root, 'pdf_pages', self._key)
+        os.makedirs(page_dir, exist_ok=True)
+        path = os.path.join(page_dir, '00000.png')
+        with open(path, 'wb') as f:
+            f.write(b'page')
+        return {'path': path, 'filename': '00000.png', 'width': 1, 'height': 1}
+
+
+class _PagedApi:
+    _get_page_image = ReaderMixin._get_page_image
+
+    def __init__(self, engines):
+        self._engines_lock = threading.Lock()
+        self._reading_engines = engines
+
+
+def test_page_images_share_one_media_server(tmp_path):
+    root = str(tmp_path / 'cache')
+    api = _PagedApi({
+        'a': _PagedEngine(root, 'book-a'),
+        'b': _PagedEngine(root, 'book-b'),
+    })
+    first = api._get_page_image('a', 0, 1200, 'is_pdf', '未加载')
+    second = api._get_page_image('b', 0, 1200, 'is_pdf', '未加载')
+    assert first['success'] and second['success']
+    # 不同书籍的页图都在同一个 cache 根下，必须复用同一个服务端口
+    assert urlparse(first['url']).netloc == urlparse(second['url']).netloc
+    assert '/pdf_pages/' in first['url']

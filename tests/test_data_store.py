@@ -4,6 +4,8 @@
 """
 import os
 import tempfile
+from datetime import datetime
+
 import pytest
 
 from src.core.data_store import DataStore
@@ -133,6 +135,11 @@ class TestDataStoreProgress:
         store.progress_manager.update_progress('to_remove', 0, 0)
         store.progress_manager.remove_progress('to_remove')
         assert store.progress_manager.has_progress('to_remove') is False
+
+    def test_progress_timestamp_is_timezone_aware(self, store):
+        store.progress_manager.update_progress('tz_book', 1, 2)
+        raw = store.db_store.get_progress('tz_book')['last_read']
+        assert datetime.fromisoformat(raw).tzinfo is not None
 
 
 class TestDeprecatedSettings:

@@ -616,7 +616,8 @@ class DbStore(LibraryStoreMixin):
                     INSERT OR REPLACE INTO reading_progress 
                     (book_name, chapter, scroll_percent, last_read)
                     VALUES (?, ?, ?, ?)
-                """, (book_name, chapter, scroll_percent, datetime.now().isoformat()))
+                """, (book_name, chapter, scroll_percent,
+                      datetime.now().astimezone().isoformat(timespec='seconds')))
                 conn.commit()
                 return True
             except Exception as e:

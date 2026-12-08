@@ -16,6 +16,7 @@ class _FakeWebDAV:
         self.files = {}
         self.uploads = 0
         self.directories = []
+        self.last_upload_args = {}
 
     def head(self, remote_path):
         item = self.files.get(remote_path)
@@ -29,8 +30,9 @@ class _FakeWebDAV:
     def ensure_directory(self, remote_path):
         self.directories.append(remote_path)
 
-    def upload(self, remote_path, data):
+    def upload(self, remote_path, data, **kwargs):
         self.uploads += 1
+        self.last_upload_args = kwargs
         version = f'"v{self.uploads}"'
         self.files[remote_path] = {
             'data': data,
@@ -131,6 +133,56 @@ def test_client_version_falls_back_to_modified_and_size(monkeypatch):
     info = client.head('backup.cdlb')
     assert info['exists'] is True
     assert info['version'] == 'Mon, 01 Jan 2025 00:00:00 GMT|12'
+
+
+def test_client_upload_sends_conditional_headers(monkeypatch):
+    client = WebDAVClient('https://example.com/dav')
+    seen = {}
+
+    def fake_request(method, remote_path='', data=None, headers=None):
+        seen[method] = dict(headers or {})
+        if method == 'PUT':
+            return 201, {'ETag': '"new"'}, b''
+        if method == 'HEAD':
+            return 200, {'ETag': '"new"', 'Content-Length': '3'}, b''
+        raise AssertionError(f'unexpected method {method}')
+
+    monkeypatch.setattr(client, 'request', fake_request)
+    client.upload('a.cdlb', b'abc', if_match='"old"')
+    assert seen['PUT']['If-Match'] == '"old"'
+
+    client.upload('b.cdlb', b'abc', if_none_match=True)
+    assert seen['PUT']['If-None-Match'] == '*'
+
+
+def test_client_upload_412_is_reported(monkeypatch):
+    client = WebDAVClient('https://example.com/dav')
+    monkeypatch.setattr(client, 'request', lambda *args, **kwargs: (412, {}, b''))
+    with pytest.raises(WebDAVError) as info:
+        client.upload('a.cdlb', b'abc', if_match='"old"')
+    assert info.value.status == 412
+
+
+def test_upload_uses_conditional_request(tmp_path):
+    api = _make_api(tmp_path)
+    fake = _FakeWebDAV()
+    try:
+        api.set_webdav_config('https://dav.example.com/dav', 'alice',
+                              'p@ssw0rd', 'cardread/backup.cdlb')
+        api._webdav_client = lambda: fake
+        _add_book(api, 'alpha')
+
+        first = api.webdav_upload()
+        assert first['success'] is True
+        # 远端不存在时必须用 If-None-Match: *，避免覆盖并发创建的备份
+        assert fake.last_upload_args.get('if_none_match') is True
+
+        second = api.webdav_upload(force=True)
+        assert second['success'] is True
+        # 已有备份时用 HEAD 看到的 ETag 做 If-Match
+        assert fake.last_upload_args.get('if_match') == '"v1"'
+    finally:
+        api.close()
 
 
 def test_client_rejects_non_http_url():

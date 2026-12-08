@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 import os
+import shutil
 from abc import ABC, abstractmethod
 from typing import List, Optional, Tuple
 
@@ -17,6 +18,7 @@ from src.parsers.md_parser import MarkdownParser
 from src.parsers.txt_parser import TxtParser
 from src.parsers.epub_parser import EpubParser
 from src.utils.encoding import EncodingDetector
+from src.utils.file_utils import page_cache_key
 from src.utils.text_parser import TextParser
 
 
@@ -53,6 +55,29 @@ def prune_cache_dir(cache_dir: Optional[str], kept_file_paths) -> int:
             removed += 1
         except OSError as e:
             logger.warning(f"清理解析缓存失败: {full}: {e}")
+    return removed
+
+
+def prune_page_cache(cache_dir: Optional[str], kept_file_paths) -> int:
+    """删掉不属于 kept_file_paths 的 PDF/CBZ 页图子目录，返回删除个数
+
+    页图目录同样按源文件哈希命名；删书、改名或源文件变化后旧目录不会再被命中，
+    不回收的话 cache/pdf_pages、cache/cbz_pages 只增不减。
+    """
+    if not cache_dir or not os.path.isdir(cache_dir):
+        return 0
+    kept = {page_cache_key(os.path.abspath(p)) for p in kept_file_paths if p}
+    removed = 0
+    for sub in ('pdf_pages', 'cbz_pages'):
+        root = os.path.join(os.path.abspath(cache_dir), sub)
+        if not os.path.isdir(root):
+            continue
+        for name in os.listdir(root):
+            full = os.path.join(root, name)
+            if name in kept or not os.path.isdir(full):
+                continue
+            shutil.rmtree(full, ignore_errors=True)
+            removed += 1
     return removed
 
 

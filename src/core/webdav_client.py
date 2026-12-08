@@ -197,17 +197,27 @@ class WebDAVClient:
                 raise WebDAVError('没有创建云端目录的权限', status)
             raise WebDAVError(f'创建云端目录失败（HTTP {status}）', status)
 
-    def upload(self, remote_path: str, data: bytes) -> Dict[str, object]:
-        status, headers, _body = self.request(
-            'PUT', remote_path, data=data,
-            headers={'Content-Type': 'application/octet-stream'})
+    def upload(self, remote_path: str, data: bytes, if_match: str = '',
+               if_none_match: bool = False, if_unmodified_since: str = '') -> Dict[str, object]:
+        """条件 PUT：防止 HEAD 与 PUT 之间被其它设备静默覆盖"""
+        headers = {'Content-Type': 'application/octet-stream'}
+        if if_match:
+            headers['If-Match'] = if_match
+        elif if_none_match:
+            headers['If-None-Match'] = '*'
+        if if_unmodified_since and not if_match:
+            headers['If-Unmodified-Since'] = if_unmodified_since
+        status, response_headers, _body = self.request(
+            'PUT', remote_path, data=data, headers=headers)
+        if status == 412:
+            raise WebDAVError('云端备份已被其它设备更新，上传已取消', status)
         if status in (401, 403):
             raise WebDAVError('认证失败或没有写入权限', status)
         if status not in (200, 201, 204):
             raise WebDAVError(f'上传失败（HTTP {status}）', status)
         info = self.head(remote_path)
         if not info.get('version'):
-            info['version'] = _version_key(headers)
+            info['version'] = _version_key(response_headers)
         if not info.get('size'):
             info['size'] = len(data)
         return info

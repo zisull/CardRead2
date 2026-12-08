@@ -96,6 +96,9 @@ class CbzParser(BaseParser):
                 names = list_page_names(zf)
                 if not names:
                     return None
+                # 先看解压后声明大小，避免为一张超大封面把整条数据读进内存
+                if zf.getinfo(names[0]).file_size >= MAX_IMAGE_SIZE:
+                    return None
                 data = zf.read(names[0])
                 if not data or len(data) >= MAX_IMAGE_SIZE:
                     return None

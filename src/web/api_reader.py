@@ -10,6 +10,7 @@ import threading
 from contextlib import suppress
 from html import escape as html_escape, unescape as html_unescape
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote
 
 from loguru import logger
 
@@ -377,11 +378,15 @@ class ReaderMixin:
             if not info:
                 return {'success': False, 'error': '页面加载失败'}
             from src.core.media_server import ensure_server
-            base = ensure_server(engine.page_dir)
+            # 所有分页页图都挂在同一个 cache 根下，共享一个回环服务；
+            # 若按 engine.page_dir 建服务，打开过的每本书都会留下线程与端口。
+            root = engine.page_root
+            base = ensure_server(root)
+            rel = os.path.relpath(info['path'], root).replace(os.sep, '/')
             return {
                 'success': True,
                 'page': int(page_index),
-                'url': base + info['filename'],
+                'url': base + quote(rel),
                 'width': info.get('width', 0),
                 'height': info.get('height', 0),
             }

@@ -302,3 +302,95 @@ def test_invalid_package_is_rejected(tmp_path):
     helper = LibraryBackup(str(tmp_path / 'x.db'), str(tmp_path / 'covers'))
     with pytest.raises(BackupError):
         helper.import_from(str(bad))
+
+
+def test_merge_fills_empty_book_metadata(tmp_path):
+    source_root = tmp_path / 'src'
+    source_root.mkdir()
+    source_book = _write_file(str(source_root / 'book' / 'meta.txt'))
+    source = _make_store(str(source_root))
+    try:
+        source.add_book({
+            'name': 'meta',
+            'file_path': source_book,
+            'total_chapters': 12,
+            'word_count': 3456,
+            'file_size': 1234,
+            'original_encoding': 'gbk',
+            'current_encoding': 'utf-8',
+            'last_modified': '2025-01-01T00:00:00',
+        })
+        source.save()
+    finally:
+        source.close()
+
+    backup_path = str(tmp_path / 'meta.cdlb')
+    LibraryBackup(source.db_store.db_path, str(source_root / 'covers'),
+                  books_dir=str(source_root / 'book')).export_to(backup_path)
+
+    target_root = tmp_path / 'dst'
+    target_root.mkdir()
+    target_book = _write_file(str(target_root / 'book' / 'meta.txt'))
+    target = _make_store(str(target_root))
+    try:
+        target.add_book({
+            'name': 'meta',
+            'file_path': target_book,
+            'total_chapters': 0,
+            'word_count': 0,
+            'file_size': 0,
+            'original_encoding': '',
+            'current_encoding': '',
+            'last_modified': '',
+        })
+        helper = LibraryBackup(target.db_store.db_path, str(target_root / 'covers'),
+                               books_dir=str(target_root / 'book'))
+        helper.import_from(backup_path)
+
+        book = target.get_book('meta')
+        assert book['total_chapters'] == 12
+        assert book['word_count'] == 3456
+        assert book['file_size'] == 1234
+        assert book['original_encoding'] == 'gbk'
+        assert book['current_encoding'] == 'utf-8'
+        assert book['last_modified'] == '2025-01-01T00:00:00'
+        # 本机已有值不被覆盖
+        assert book['file_path'] == target_book
+    finally:
+        target.close()
+
+
+def test_merge_progress_compares_timezone_aware(tmp_path):
+    source_root = tmp_path / 'src'
+    source_root.mkdir()
+    source = _make_store(str(source_root))
+    try:
+        source.add_book({'name': 'tz',
+                         'file_path': _write_file(str(source_root / 'book' / 'tz.txt'))})
+        source.update_progress('tz', 7, 70)
+        _set_last_read(source.db_store.db_path, 'tz', '2025-01-01T00:00:00+00:00')
+        source.save()
+    finally:
+        source.close()
+
+    backup_path = str(tmp_path / 'tz.cdlb')
+    LibraryBackup(source.db_store.db_path, str(source_root / 'covers'),
+                  books_dir=str(source_root / 'book')).export_to(backup_path)
+
+    target_root = tmp_path / 'dst'
+    target_root.mkdir()
+    target = _make_store(str(target_root))
+    try:
+        target.add_book({'name': 'tz',
+                         'file_path': _write_file(str(target_root / 'book' / 'tz.txt'))})
+        target.update_progress('tz', 1, 10)
+        # 本机 +08:00 的 00:00 实际早于备份的 UTC 00:00，按字符串比较会误判
+        _set_last_read(target.db_store.db_path, 'tz', '2025-01-01T00:00:00+08:00')
+        LibraryBackup(target.db_store.db_path, str(target_root / 'covers'),
+                      books_dir=str(target_root / 'book')).import_from(backup_path)
+
+        progress = target.get_progress('tz')
+        assert progress['chapter'] == 7
+        assert progress['last_read'] == '2025-01-01T00:00:00+00:00'
+    finally:
+        target.close()

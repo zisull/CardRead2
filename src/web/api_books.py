@@ -27,7 +27,7 @@ from src.web.api_helpers import (
     _MAX_IMPORT_SIZE, _MAX_IMAGE_SIZE, _MAX_IMAGE_DATA_URL_SIZE,
     _get_cover_char, _get_pinyin_initials, _get_pinyin_full, _validate_book_name,
 )
-from src.core.base_chapter_parser import prune_cache_dir
+from src.core.base_chapter_parser import prune_cache_dir, prune_page_cache
 from src.utils.decorators import handle_api_error
 
 
@@ -60,8 +60,9 @@ class BooksMixin:
             if not paths and not allow_empty:
                 return
             removed = prune_cache_dir(self._dirs.get('cache'), paths)
+            removed += prune_page_cache(self._dirs.get('cache'), paths)
             if removed:
-                logger.info(f"已清理解析缓存 {removed} 个")
+                logger.info(f"已清理解析与页面缓存 {removed} 项")
         except Exception as e:
             logger.warning(f"清理解析缓存失败: {e}")
 
@@ -225,12 +226,24 @@ class BooksMixin:
         return data_url
 
     def _delete_custom_cover_file(self, cover_path: str) -> None:
-        """只允许删除 covers 目录内的自定义封面，避免误删用户图片"""
+        """只允许删除 covers 目录内的自定义封面，避免误删用户图片
+
+        自定义封面按内容哈希命名，同一张图可能被多本书共用；仍有引用时保留文件。
+        """
         if not cover_path:
             return
         covers_dir = os.path.realpath(self._covers_dir())
         target = os.path.realpath(cover_path)
         if not target.startswith(covers_dir + os.sep):
+            return
+        target_key = os.path.normcase(target)
+        try:
+            for book in self._book_manager.get_all_books_list():
+                other = getattr(book, 'custom_cover', '') or ''
+                if other and os.path.normcase(os.path.realpath(other)) == target_key:
+                    return
+        except Exception as e:
+            logger.warning(f"检查封面引用失败，保留文件 {cover_path}: {e}")
             return
         with suppress(OSError):
             os.remove(target)

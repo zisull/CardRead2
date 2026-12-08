@@ -265,3 +265,28 @@ class TestLibraryApiIntegration:
             assert api.get_book_cover('book')['success'] is False
         finally:
             api._data_store.close()
+
+    def test_shared_custom_cover_is_not_deleted(self, tmp_dir):
+        api = self._api(tmp_dir)
+        other_path = os.path.join(api._dirs['books'], 'other.txt')
+        with open(other_path, 'w', encoding='utf-8') as f:
+            f.write('另一本')
+        api._data_store.add_book({
+            'name': 'other', 'file_path': other_path, 'total_chapters': 1,
+        })
+        try:
+            assert api.set_book_cover('book', _PNG_B64, 'cover.png')['success']
+            assert api.set_book_cover('other', _PNG_B64, 'cover.png')['success']
+            book_cover = api._data_store.get_book('book')['custom_cover']
+            other_cover = api._data_store.get_book('other')['custom_cover']
+            assert book_cover == other_cover  # 内容哈希相同，共用同一文件
+
+            assert api.clear_book_cover('book')['success']
+            # 另一本书仍引用该封面，文件必须保留
+            assert os.path.isfile(book_cover)
+            assert api.get_book_cover('other')['success'] is True
+
+            assert api.clear_book_cover('other')['success']
+            assert not os.path.exists(book_cover)
+        finally:
+            api._data_store.close()

@@ -9,14 +9,16 @@
 import base64
 import binascii
 import gzip
+import ipaddress
 import json
 import os
 import re
+import socket
 import threading
 from bisect import bisect_left
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from loguru import logger
 
@@ -296,6 +298,31 @@ class ReadingAssistMixin:
         book = getattr(self, '_current_book', None)
         return windows.get(book) or getattr(self, '_window', None)
 
+    def _local_image_roots(self) -> List[str]:
+        """允许读取本地图片的根目录：书籍、缓存与图片资源目录"""
+        dirs = getattr(self, '_dirs', {}) or {}
+        roots = []
+        for key in ('books', 'cache', 'imgs'):
+            value = dirs.get(key)
+            if value:
+                roots.append(os.path.realpath(value))
+        return roots
+
+    def _read_local_image(self, path: str) -> Tuple[bytes, str]:
+        target = os.path.realpath(path)
+        if not any(target == root or target.startswith(root + os.sep)
+                   for root in self._local_image_roots()):
+            raise ValueError('只允许读取书籍或缓存目录内的图片')
+        if not os.path.isfile(target):
+            raise ValueError('图片文件不存在')
+        if os.path.getsize(target) > _MAX_IMAGE_BYTES:
+            raise ValueError('图片超过 40MB，已取消保存')
+        with open(target, 'rb') as f:
+            data = f.read(_MAX_IMAGE_BYTES + 1)
+        if len(data) > _MAX_IMAGE_BYTES:
+            raise ValueError('图片超过 40MB，已取消保存')
+        return data, _ext_from_name(target)
+
     def _read_image_source(self, src: str) -> Tuple[bytes, str]:
         src = str(src or '').strip()
         if not src:
@@ -305,14 +332,15 @@ class ReadingAssistMixin:
         if src.startswith(('http://', 'https://')):
             return _download_image(src)
         if src.startswith('file:'):
-            path = unquote(urlparse(src).path)
+            parsed = urlparse(src)
+            if parsed.netloc not in ('', 'localhost'):
+                raise ValueError('不支持读取远程文件地址')
+            path = unquote(parsed.path)
             if re.match(r'^/[A-Za-z]:', path):
                 path = path[1:]
-            with open(path, 'rb') as f:
-                return f.read(), _ext_from_name(path)
-        if os.path.isabs(src) and os.path.isfile(src):
-            with open(src, 'rb') as f:
-                return f.read(), _ext_from_name(src)
+            return self._read_local_image(path)
+        if os.path.isabs(src):
+            return self._read_local_image(src)
         raise ValueError('不支持的图片地址')
 
 
@@ -321,22 +349,63 @@ def _decode_data_url(src: str) -> Tuple[bytes, str]:
     if not match:
         raise ValueError('图片数据格式不正确')
     mime = (match.group(1) or 'image/png').lower()
+    if not mime.startswith('image/'):
+        raise ValueError('只支持图片数据')
     meta = (match.group(2) or '').lower()
     payload = match.group(3)
-    try:
-        if 'base64' in meta:
+    if 'base64' in meta:
+        # 先按 base64 膨胀率预估，避免超大字符串一次性解码进内存
+        if len(payload) > _MAX_IMAGE_BYTES * 4 // 3 + 8:
+            raise ValueError('图片超过 40MB，已取消保存')
+        try:
             data = base64.b64decode(payload, validate=False)
-        else:
+        except (binascii.Error, ValueError):
+            raise ValueError('图片数据解码失败')
+    else:
+        try:
             data = unquote(payload).encode('utf-8')
-    except (binascii.Error, ValueError):
-        raise ValueError('图片数据解码失败')
+        except ValueError:
+            raise ValueError('图片数据解码失败')
+    if len(data) > _MAX_IMAGE_BYTES:
+        raise ValueError('图片超过 40MB，已取消保存')
     return data, _IMAGE_MIME_EXT.get(mime, '.png')
 
 
+def _ensure_public_url(url: str) -> None:
+    """拒绝内网/回环/保留地址，避免保存图片被用来探测本地或内网"""
+    parsed = urlparse(str(url or ''))
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        raise ValueError('只支持 http(s) 图片地址')
+    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise ValueError('无法解析图片地址')
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            raise ValueError('图片地址不合法')
+        if (ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+            raise ValueError('不允许访问内网或本机地址')
+
+
+class _PublicRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _ensure_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _download_image(url: str) -> Tuple[bytes, str]:
+    _ensure_public_url(url)
     req = Request(url, headers={'User-Agent': 'CardRead2/1.0 (offline-first reader)'})
-    with urlopen(req, timeout=_ONLINE_TIMEOUT) as resp:
+    opener = build_opener(_PublicRedirectHandler())
+    with opener.open(req, timeout=_ONLINE_TIMEOUT) as resp:
+        _ensure_public_url(resp.geturl())
         ctype = (resp.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+        if ctype and not ctype.startswith('image/'):
+            raise ValueError('远程地址返回的不是图片')
         data = resp.read(_MAX_IMAGE_BYTES + 1)
     if len(data) > _MAX_IMAGE_BYTES:
         raise ValueError('图片超过 40MB，已取消保存')

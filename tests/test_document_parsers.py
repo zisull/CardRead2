@@ -298,6 +298,36 @@ class TestCbzParser:
         finally:
             engine.close()
 
+    def test_engine_skips_oversized_page(self, cbz_file, tmp_path, monkeypatch):
+        book = Book(name='comic', file_path=cbz_file)
+        engine = CbzEngine(cache_dir=str(tmp_path / 'cache'))
+        assert engine.load_book(book) is True
+        engine._page_sizes = [[1.0, 1.0]]
+
+        class _HugeInfo:
+            file_size = 10 ** 12
+
+        def _no_read(self, name):
+            raise AssertionError('超大页面不应被解压')
+
+        monkeypatch.setattr(zipfile.ZipFile, 'getinfo', lambda self, name: _HugeInfo())
+        monkeypatch.setattr(zipfile.ZipFile, 'read', _no_read)
+        try:
+            assert engine.render_page(0) is None
+        finally:
+            engine.close()
+
+    def test_cover_prechecks_entry_size(self, cbz_file, monkeypatch):
+        class _HugeInfo:
+            file_size = 10 ** 12
+
+        def _no_read(self, name):
+            raise AssertionError('超大封面不应被读取')
+
+        monkeypatch.setattr(zipfile.ZipFile, 'getinfo', lambda self, name: _HugeInfo())
+        monkeypatch.setattr(zipfile.ZipFile, 'read', _no_read)
+        assert CbzParser.get_cover_image(cbz_file) is None
+
 
 # ── RTF ──
 

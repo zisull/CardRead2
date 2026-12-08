@@ -87,7 +87,11 @@ class StorageMixin:
 
     def _scan_parse_cache(self):
         cache = self._dirs.get('cache') or os.path.join(self._appdata_dir, 'cache')
-        return _tree_files(cache, lambda name, path: name.endswith('.cache.gz'))
+        items = _tree_files(cache, lambda name, path: name.endswith('.cache.gz'))
+        # 分页阅读的页图会长期留在 cache 下，同样属于可再生的解析产物
+        for sub in ('pdf_pages', 'cbz_pages'):
+            items += _tree_files(os.path.join(cache, sub))
+        return items
 
     def _scan_index(self):
         return _top_files(self._appdata_dir, lambda name, path: name.startswith('search_index.db'))
@@ -117,7 +121,7 @@ class StorageMixin:
             'tts': ('朗读音频', '播完即删，这里只是异常退出留下的残留', True, True),
             'logs': ('运行日志', '排查问题用，日志较多时建议清理', False, True),
             'temp': ('临时文件', '导入/解析中断留下的半成品', False, True),
-            'parse_cache': ('章节解析缓存', '删掉下次打开书会重新解析（会慢一点）', False, True),
+            'parse_cache': ('章节与页面缓存', '删掉下次打开书会重新解析 / 渲染（会慢一点）', False, True),
             'books': ('书籍文件', '你的书，永远不动', False, False),
             'index': ('全文检索索引', '删掉需重建，不放进一键清理', False, False),
         }
@@ -251,7 +255,7 @@ class StorageMixin:
                                      'failed', 'total_bytes', 'before', 'after', 'error')}}
 
 
-_LABELS = {'tts': '朗读音频', 'logs': '运行日志', 'temp': '临时文件', 'parse_cache': '章节解析缓存'}
+_LABELS = {'tts': '朗读音频', 'logs': '运行日志', 'temp': '临时文件', 'parse_cache': '章节与页面缓存'}
 
 
 def _label_of(key):

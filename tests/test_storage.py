@@ -4,6 +4,8 @@ import time
 
 import pytest
 
+from src.core.base_chapter_parser import prune_page_cache
+from src.utils.file_utils import page_cache_key
 from src.web.api_storage import StorageMixin
 
 
@@ -75,6 +77,14 @@ class TestOverview:
         items = {it['key']: it for it in api.get_storage_overview()['items']}
         assert items['logs']['recommended'] is False
 
+    def test_page_images_counted_as_parse_cache(self, env, tmp_path):
+        api, _ = env
+        _write(os.path.join(str(tmp_path), 'cache', 'pdf_pages', 'a', '00001.png'), 400)
+        _write(os.path.join(str(tmp_path), 'cache', 'cbz_pages', 'b', '00001.jpg'), 600)
+        items = {it['key']: it for it in api.get_storage_overview()['items']}
+        assert items['parse_cache']['files'] == 2
+        assert items['parse_cache']['bytes'] == 1000
+
 
 class TestClean:
     def _wait(self, api, timeout=5.0):
@@ -141,3 +151,29 @@ class TestClean:
         _write(os.path.join(tts_dir, 'a.wav'), 100)
         api._reset_tts_session()
         assert not os.path.exists(os.path.join(tts_dir, 'a.wav'))
+
+    def test_clean_page_images(self, env, tmp_path):
+        api, _ = env
+        page = os.path.join(str(tmp_path), 'cache', 'pdf_pages', 'a', '00001.png')
+        _write(page, 700)
+        api.start_smart_clean(['parse_cache'])
+        self._wait(api)
+        assert not os.path.exists(page)
+
+
+class TestPrunePageCache:
+    def test_removes_stale_book_dirs(self, tmp_path):
+        book = tmp_path / 'book.txt'
+        book.write_text('x', encoding='utf-8')
+        cache = tmp_path / 'cache'
+        keep = cache / 'pdf_pages' / page_cache_key(str(book)) / '00001.png'
+        stale_pdf = cache / 'pdf_pages' / 'deadbeef0000' / '00001.png'
+        stale_cbz = cache / 'cbz_pages' / 'deadbeef0000' / '00001.jpg'
+        for path in (keep, stale_pdf, stale_cbz):
+            _write(str(path), 100)
+
+        removed = prune_page_cache(str(cache), [str(book)])
+        assert removed == 2
+        assert keep.exists()
+        assert not stale_pdf.exists()
+        assert not stale_cbz.exists()

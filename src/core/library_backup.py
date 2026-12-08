@@ -56,7 +56,26 @@ class BackupError(Exception):
 
 
 def _now_iso() -> str:
-    return datetime.now().isoformat(timespec='seconds')
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def _parse_time(value: Any) -> Optional[datetime]:
+    """解析 ISO 时间；离线时间视为本机时区，便于跨设备比较
+
+    备份可能来自不同时区（带 +08:00 / Z），直接按字符串比较会得出错误的新旧。
+    """
+    text = _as_text(value).strip()
+    if not text:
+        return None
+    if text.endswith(('Z', 'z')):
+        text = text[:-1] + '+00:00'
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.now().astimezone().tzinfo)
+    return parsed
 
 
 def _canonical_json(data: Any) -> bytes:
@@ -558,9 +577,14 @@ class LibraryBackup:
             resolved = self._resolve_file_path(metadata)
             if resolved and os.path.isfile(resolved):
                 updates['file_path'] = resolved
-        for field in ('display_name', 'author', 'description'):
+        for field in ('display_name', 'author', 'description',
+                      'original_encoding', 'current_encoding', 'last_modified'):
             if not _as_text(existing.get(field)).strip() and _as_text(metadata.get(field)).strip():
                 updates[field] = _as_text(metadata.get(field))
+        # 旧库/扫描失败时统计值可能为 0，恢复时应补全，否则书架进度与字数一直错误
+        for field in ('total_chapters', 'word_count', 'file_size'):
+            if not _as_int(existing.get(field)) and _as_int(metadata.get(field)):
+                updates[field] = _as_int(metadata.get(field))
         if _as_int(metadata.get('is_favorite')) and not _as_int(existing.get('is_favorite')):
             updates['is_favorite'] = 1
         if (_as_text(existing.get('reading_status')) or 'auto') == 'auto':
@@ -670,7 +694,20 @@ class LibraryBackup:
             """, (name, chapter, scroll, last_read or _now_iso()))
             stats['progress_restored'] += 1
             return
-        if last_read and last_read > _as_text(row['last_read']):
+        if not last_read:
+            return
+        current = _as_text(row['last_read'])
+        backup_time = _parse_time(last_read)
+        current_time = _parse_time(current)
+        if backup_time is None and current_time is None:
+            newer = last_read > current
+        elif backup_time is None:
+            newer = False
+        elif current_time is None:
+            newer = True
+        else:
+            newer = backup_time > current_time
+        if newer:
             conn.execute("""
                 UPDATE reading_progress SET chapter = ?, scroll_percent = ?, last_read = ?
                 WHERE book_name = ?
