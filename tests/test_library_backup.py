@@ -394,3 +394,59 @@ def test_merge_progress_compares_timezone_aware(tmp_path):
         assert progress['last_read'] == '2025-01-01T00:00:00+00:00'
     finally:
         target.close()
+
+
+def test_cover_files_are_written_outside_write_transaction(tmp_path, monkeypatch):
+    source_root = tmp_path / 'src'
+    source_root.mkdir()
+    covers_dir = source_root / 'covers'
+    os.makedirs(covers_dir)
+    cover_file = str(covers_dir / 'cover.png')
+    with open(cover_file, 'wb') as f:
+        f.write(_PNG)
+
+    source = _make_store(str(source_root))
+    try:
+        source.add_book({'name': 'pictured',
+                         'file_path': _write_file(str(source_root / 'book' / 'pictured.txt')),
+                         'custom_cover': cover_file})
+    finally:
+        source.close()
+
+    backup_path = str(tmp_path / 'cover.cdlb')
+    LibraryBackup(source.db_store.db_path, str(covers_dir),
+                  books_dir=str(source_root / 'book')).export_to(backup_path)
+
+    target_root = tmp_path / 'dst'
+    target_root.mkdir()
+    target_covers = target_root / 'covers'
+    target = _make_store(str(target_root))
+    helper = LibraryBackup(target.db_store.db_path, str(target_covers),
+                           books_dir=str(target_root / 'book'))
+    original_connect = helper._connect
+
+    def connect():
+        conn = original_connect()
+        helper._seen_conn = conn
+        return conn
+
+    monkeypatch.setattr(helper, '_connect', connect)
+
+    real_open = open
+    states = []
+    covers_abs = os.path.abspath(str(target_covers))
+
+    def traced_open(file, mode='r', *args, **kwargs):
+        if (isinstance(file, str) and 'w' in mode
+                and os.path.dirname(os.path.abspath(file)) == covers_abs):
+            states.append(helper._seen_conn.in_transaction)
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr('builtins.open', traced_open)
+    try:
+        stats = helper.import_from(backup_path)
+        assert stats['covers_restored'] == 1
+        # 封面文件必须在 BEGIN IMMEDIATE 之前写完，不能占着写锁做文件 I/O
+        assert states == [False]
+    finally:
+        target.close()

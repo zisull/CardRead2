@@ -444,6 +444,12 @@ class LibraryBackup:
         conn = self._connect()
         conn.isolation_level = None
         try:
+            # 封面文件先落盘，再进短写事务；大包/慢盘时不会长时间持有写锁
+            existing_books = {
+                row['name']: dict(row)
+                for row in conn.execute('SELECT * FROM books').fetchall()
+            }
+            cover_plan = self._prepare_cover_files(entries, existing_books, covers)
             conn.execute('BEGIN IMMEDIATE')
             existing_books = {
                 row['name']: dict(row)
@@ -481,7 +487,7 @@ class LibraryBackup:
                 self._merge_bookmarks(conn, name, entry.get('bookmarks'), stats)
                 self._merge_annotations(conn, name, entry.get('annotations'), stats)
                 self._merge_progress(conn, name, entry.get('progress'), stats)
-                self._restore_cover(conn, name, entry.get('cover'), covers, stats)
+                self._apply_cover(conn, name, cover_plan.get(name), stats)
 
             conn.execute('COMMIT')
         except Exception:
@@ -714,25 +720,46 @@ class LibraryBackup:
             """, (chapter, scroll, last_read, name))
             stats['progress_restored'] += 1
 
-    def _restore_cover(self, conn: sqlite3.Connection, name: str, cover_ref: Any,
-                       covers: Dict[str, bytes], stats: Dict[str, Any]) -> None:
-        ref = _as_text(cover_ref)
+    def _prepare_cover_files(self, entries: Any, existing_books: Dict[str, Dict[str, Any]],
+                             covers: Dict[str, bytes]) -> Dict[str, str]:
+        """在写事务外把需要恢复的封面落盘，返回 {书名: 目标路径}
+
+        文件 I/O 可能很慢，放在 BEGIN IMMEDIATE 之后会长时间占住写锁，
+        导致阅读进度等并发写入等待超时。
+        """
+        plan: Dict[str, str] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            name = _as_text(entry.get('name')).strip()
+            ref = _as_text(entry.get('cover'))
+            data = covers.get(ref)
+            if not name or not data:
+                continue
+            current = _as_text((existing_books.get(name) or {}).get('custom_cover'))
+            if current and os.path.isfile(current):
+                continue
+            destination = os.path.join(self.covers_dir, 'backup_' + os.path.basename(ref))
+            try:
+                os.makedirs(self.covers_dir, exist_ok=True)
+                if not os.path.isfile(destination):
+                    with open(destination, 'wb') as f:
+                        f.write(data)
+                plan[name] = destination
+            except OSError as e:
+                logger.warning(f"恢复封面失败 {name}: {e}")
+        return plan
+
+    def _apply_cover(self, conn: sqlite3.Connection, name: str, destination: Optional[str],
+                     stats: Dict[str, Any]) -> None:
+        """短事务内只更新封面引用；事务内再检查一次，避免覆盖并发写入的新封面"""
+        if not destination:
+            return
         row = conn.execute('SELECT custom_cover FROM books WHERE name = ?', (name,)).fetchone()
         current = _as_text(row['custom_cover']) if row else ''
         if current and os.path.isfile(current):
             return
-        data = covers.get(ref)
-        if not data:
-            return
-        base = os.path.basename(ref)
-        os.makedirs(self.covers_dir, exist_ok=True)
-        destination = os.path.join(self.covers_dir, 'backup_' + base)
-        try:
-            if not os.path.isfile(destination):
-                with open(destination, 'wb') as f:
-                    f.write(data)
-            conn.execute('UPDATE books SET custom_cover = ? WHERE name = ?',
-                         (destination, name))
-            stats['covers_restored'] += 1
-        except OSError as e:
-            logger.warning(f"恢复封面失败 {name}: {e}")
+        conn.execute('UPDATE books SET custom_cover = ? WHERE name = ?',
+                     (destination, name))
+        stats['covers_restored'] += 1
+
