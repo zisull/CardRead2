@@ -2,7 +2,8 @@
 
 提供 JavaScript 可调用的 Python 接口。
 通过 Mixin 拆分到 api_books / api_reader / api_themes / api_notes / api_annotations /
-api_stats / api_tts / api_storage / api_update / api_windows，本模块负责组装。
+api_stats / api_tts / api_storage / api_update / api_windows / api_quick_open，
+本模块负责组装。
 """
 import os
 import threading
@@ -22,6 +23,7 @@ from src.web.api_helpers import AVAILABLE_LAYOUTS, LAYOUTS_META
 from src.web.api_annotations import AnnotationsMixin
 from src.web.api_books import BooksMixin
 from src.web.api_notes import NotesMixin
+from src.web.api_quick_open import QuickOpenMixin
 from src.web.api_reader import ReaderMixin
 from src.web.api_reading_assist import ReadingAssistMixin
 from src.web.api_stats import StatsMixin
@@ -40,7 +42,7 @@ __all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 class Api(BooksMixin, NotesMixin, ReaderMixin, ReadingAssistMixin, AnnotationsMixin,
           ThemesMixin, StatsMixin, TTSMixin, StorageMixin, SyncMixin,
-          WindowsMixin, UpdateMixin):
+          WindowsMixin, UpdateMixin, QuickOpenMixin):
     """pywebview API 类
 
     所有公共方法都可以被 JavaScript 调用。
@@ -59,6 +61,7 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, ReadingAssistMixin, AnnotationsMi
     - SyncMixin:        书库备份/恢复与 WebDAV 同步
     - WindowsMixin:     窗口控制、老板键、贴边隐藏、日志、应用信息
     - UpdateMixin:      自动更新检测、测速下载、换身重启
+    - QuickOpenMixin:   命令行/右键快速打开、.md 关联注册
     """
 
     def __init__(self):

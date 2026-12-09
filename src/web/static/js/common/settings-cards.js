@@ -495,3 +495,66 @@ async function runStorageClean() {
         _pollStorageProgress();
     } catch (e) { showToast('清理失败'); }
 }
+
+// ── 桌面右键打开（.md 文件关联） ──
+// 只写 HKCU，不要求管理员权限；注册与"修复"是同一个幂等操作。
+function _injectQuickOpenCard() {
+    const host = document.querySelector('#pageSettings .inline-settings');
+    if (!host || document.getElementById('quickOpenCard')) return;
+    const card = document.createElement('div');
+    card.className = 'is-card';
+    card.id = 'quickOpenCard';
+    card.innerHTML =
+        '<div class="is-card-title">🧷 桌面右键打开</div>' +
+        '<div id="quickOpenStatus" style="font-size:11px;color:var(--fg3);">检测中…</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">' +
+        '<button class="btn btn-ghost" id="quickOpenRegisterBtn">注册 / 修复</button>' +
+        '<button class="btn btn-ghost" id="quickOpenRemoveBtn">移除</button>' +
+        '</div>' +
+        '<div style="font-size:10px;color:var(--fg3);line-height:1.7;margin-top:6px;">' +
+        '只写入当前用户注册表，无需管理员权限；在 .md 右键菜单新增「用紫苏阅读器打开」，' +
+        '不修改 .md 的默认打开方式。</div>';
+    host.appendChild(card);
+    card.querySelector('#quickOpenRegisterBtn').addEventListener('click', registerQuickOpenAssociation);
+    card.querySelector('#quickOpenRemoveBtn').addEventListener('click', removeQuickOpenAssociation);
+}
+
+async function _loadQuickOpenCard() {
+    if (!api() || !document.getElementById('quickOpenCard')) return;
+    const status = document.getElementById('quickOpenStatus');
+    try {
+        const r = await api().get_md_association_status();
+        if (!status) return;
+        if (!r || !r.success) {
+            status.textContent = (r && r.error) || '无法读取注册表状态';
+            status.style.color = 'var(--fg3)';
+            return;
+        }
+        status.textContent = r.registered
+            ? '已注册：在 .md 文件上右键可选择「用紫苏阅读器打开」'
+            : '未注册：点「注册 / 修复」后生效';
+        status.style.color = r.registered ? 'var(--success)' : 'var(--fg3)';
+    } catch (e) {
+        if (status) status.textContent = '无法读取注册表状态';
+    }
+}
+
+async function registerQuickOpenAssociation() {
+    if (!api()) return;
+    try {
+        const r = await api().register_md_association();
+        if (r && r.success) showToast('已注册 .md 右键打开');
+        else showToast((r && r.error) || '注册失败');
+        _loadQuickOpenCard();
+    } catch (e) { showToast('注册失败'); }
+}
+
+async function removeQuickOpenAssociation() {
+    if (!api()) return;
+    try {
+        const r = await api().remove_md_association();
+        if (r && r.success) showToast('已移除 .md 右键打开');
+        else showToast((r && r.error) || '移除失败');
+        _loadQuickOpenCard();
+    } catch (e) { showToast('移除失败'); }
+}

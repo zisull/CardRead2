@@ -46,5 +46,6 @@ function renderPartials() {
     if (typeof _injectTtsSettingsCard === 'function') _injectTtsSettingsCard();
     if (typeof _injectStorageCard === 'function') _injectStorageCard();
     if (typeof _injectWindowCard === 'function') _injectWindowCard();
+    if (typeof _injectQuickOpenCard === 'function') _injectQuickOpenCard();
     if (typeof _injectBackupSyncCard === 'function') _injectBackupSyncCard();
 }

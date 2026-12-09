@@ -6,6 +6,12 @@ import atexit
 import os
 import sys
 import tempfile
+import threading
+
+# 桌面右键/快捷方式可能直接以脚本路径启动（不经过 -m），此时把工作区根目录
+# 放入 sys.path，保证后续 `from src...` 导入与 `-m src.web.main` 一致。
+if not getattr(sys, 'frozen', False) and __package__ in (None, ''):
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # 进程状态常量
 PROCESS_QUERY_LIMITED_INFORMATION = 0x0400
@@ -53,6 +59,7 @@ import webview
 from loguru import logger
 
 from src.config import APP_DISPLAY_NAME, APP_VERSION
+from src.core.quick_open import QuickOpenServer, parse_open_paths, send_open_request
 from src.utils.file_utils import get_appdata_dir, get_books_dir, get_bundle_base_path, cleanup_drag_temp_files
 from src.web.api import Api, AVAILABLE_LAYOUTS
 from src.web.webview_tweaks import enable_native_context_menu
@@ -264,14 +271,22 @@ def _cleanup_temp_files():
         logger.warning(f"清理临时文件时出错: {e}")
 
 
-def main():
-    if not _check_single_instance():
-        logger.warning("检测到已有实例运行，退出")
-        return
+def _forward_quick_open(paths, timeout: float = 3.0) -> bool:
+    """把打开请求交给已运行实例；超时或连接失败返回 False"""
+    if sys.platform != 'win32':
+        return False
+    outcome = {'ok': False}
 
-    # 注册清理函数，确保进程退出时释放文件锁
-    atexit.register(_release_file_lock)
+    def _send():
+        outcome['ok'] = send_open_request(paths)
 
+    worker = threading.Thread(target=_send, name='quick-open-forward', daemon=True)
+    worker.start()
+    worker.join(timeout)
+    return bool(outcome.get('ok'))
+
+
+def _run_app(quick_open_paths, owns_lock: bool) -> None:
     setup_logging()
     
     # 清理残留的临时文件
@@ -318,12 +333,27 @@ def main():
 
     api.start_update_watchdog()
 
+    # 常驻管道：后启动的进程把文件路径转发到这里，由本实例导入并打开
+    pipe_server = QuickOpenServer(api.handle_quick_open_paths)
+    pipe_server.start()
+
+    def _open_initial_files():
+        try:
+            result = api.handle_quick_open_paths(quick_open_paths)
+            logger.info(f"启动文件已处理: {result}")
+        except Exception as e:
+            logger.error(f"启动文件打开失败: {e}")
+
     try:
-        webview.start(debug=False)
+        if quick_open_paths:
+            webview.start(_open_initial_files, debug=False)
+        else:
+            webview.start(debug=False)
     except Exception as e:
         logger.error(f"webview启动失败: {e}")
         raise
     finally:
+        pipe_server.stop()
         api.close_all_note_windows()
         # 朗读音频不常驻，退出时一并清掉
         try:
@@ -336,7 +366,27 @@ def main():
         # 关闭搜索索引连接，防止资源泄漏
         if hasattr(api, '_search_index') and api._search_index:
             api._search_index.close()
-        _release_lock()
+        if owns_lock:
+            _release_lock()
+
+
+def main():
+    quick_open_paths = parse_open_paths(sys.argv[1:])
+    owns_lock = _check_single_instance()
+    if not owns_lock:
+        if quick_open_paths and _forward_quick_open(quick_open_paths):
+            logger.info("已把打开请求转交给现有实例")
+            return
+        if not quick_open_paths:
+            logger.warning("检测到已有实例运行，退出")
+            return
+        # 转发失败不能丢请求：降级为独立实例自行打开（共享配置目录的风险可接受）
+        logger.warning("快速打开转发失败，作为独立实例打开文件")
+
+    if owns_lock:
+        # 注册清理函数，确保进程退出时释放文件锁
+        atexit.register(_release_file_lock)
+    _run_app(quick_open_paths, owns_lock)
 
 
 if __name__ == '__main__':
