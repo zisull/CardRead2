@@ -79,6 +79,15 @@ def test_build_launch_command_source():
     assert command == r'"C:\venv\Scripts\pythonw.exe" "C:\work\src\web\main.py" "%1"'
 
 
+def test_build_launch_command_detects_nuitka(monkeypatch):
+    """Nuitka 没有 sys.frozen，只有 __compiled__；不能退回源码启动命令"""
+    from src.utils import file_association
+
+    monkeypatch.setattr(file_association, '_is_frozen', lambda: True)
+    command = build_launch_command(executable=r'C:\Apps\CardRead2.exe')
+    assert command == r'"C:\Apps\CardRead2.exe" "%1"'
+
+
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows 命名管道')
 def test_pipe_roundtrip(tmp_path):
     md = tmp_path / '快速打开.md'

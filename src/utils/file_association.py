@@ -47,6 +47,11 @@ def _workspace_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _is_frozen() -> bool:
+    """是否运行在打包产物里（PyInstaller 的 sys.frozen 或 Nuitka 的 __compiled__）"""
+    return bool(getattr(sys, 'frozen', False)) or '__compiled__' in globals()
+
+
 def _pythonw_executable() -> str:
     exe = sys.executable
     if os.name == 'nt' and not exe.lower().endswith('pythonw.exe'):
@@ -64,7 +69,7 @@ def build_launch_command(frozen: Optional[bool] = None,
     参数仅用于测试；正常运行时按当前进程是源码还是打包自动选择。
     """
     if frozen is None:
-        frozen = bool(getattr(sys, 'frozen', False))
+        frozen = _is_frozen()
     exe = executable or _pythonw_executable()
     if frozen:
         return f'"{exe}" "%1"'
@@ -73,7 +78,7 @@ def build_launch_command(frozen: Optional[bool] = None,
 
 
 def _default_icon() -> str:
-    if getattr(sys, 'frozen', False):
+    if _is_frozen():
         return f'"{sys.executable}",0'
     icon = _workspace_root() / 'src' / 'icon.ico'
     if icon.is_file():

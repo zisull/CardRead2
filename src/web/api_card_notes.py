@@ -38,7 +38,10 @@ def _safe_filename(title: str) -> str:
 
 def _later_destroy(win) -> None:
     win._programmatic_close = True
-    threading.Timer(0.15, lambda w=win: _safe_destroy(w)).start()
+    timer = threading.Timer(0.15, lambda w=win: _safe_destroy(w))
+    # 关闭后进程可能马上退出，守护线程避免拖住解释器
+    timer.daemon = True
+    timer.start()
 
 
 def _safe_destroy(win) -> None:
