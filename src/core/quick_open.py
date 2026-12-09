@@ -15,7 +15,7 @@ from typing import Callable, Iterable, List, Optional
 
 from loguru import logger
 
-from src.config import SUPPORTED_EXTENSIONS
+from src.config import CARDNOTES_EXTENSION, SUPPORTED_EXTENSIONS
 
 PIPE_PREFIX = 'cardread2_quickopen'
 # 收发双方固定使用同一 authkey；不能用默认值——独立进程各自随机生成会握手失败
@@ -37,12 +37,9 @@ def pipe_address() -> str:
     return rf'\\.\pipe\{PIPE_PREFIX}_{user}'
 
 
-def parse_open_paths(argv: Optional[Iterable[str]]) -> List[str]:
-    """从命令行参数里挑出真实存在的受支持文件
-
-    忽略 Python/应用自己的开关参数与不支持的文件；同一路径只保留一次。
-    返回值均为绝对路径，顺序与传入顺序一致。
-    """
+def _collect_paths(argv: Optional[Iterable[str]],
+                   extensions: Iterable[str]) -> List[str]:
+    allowed = {ext.lower() for ext in extensions}
     result: List[str] = []
     seen = set()
     for raw in argv or ():
@@ -57,7 +54,7 @@ def parse_open_paths(argv: Optional[Iterable[str]]) -> List[str]:
             continue
         if not os.path.isfile(full_path):
             continue
-        if os.path.splitext(full_path)[1].lower() not in SUPPORTED_EXTENSIONS:
+        if os.path.splitext(full_path)[1].lower() not in allowed:
             continue
         key = os.path.normcase(full_path)
         if key in seen:
@@ -65,6 +62,20 @@ def parse_open_paths(argv: Optional[Iterable[str]]) -> List[str]:
         seen.add(key)
         result.append(full_path)
     return result
+
+
+def parse_open_paths(argv: Optional[Iterable[str]]) -> List[str]:
+    """从命令行参数里挑出真实存在的受支持书籍文件
+
+    忽略 Python/应用自己的开关参数与不支持的文件；同一路径只保留一次。
+    返回值均为绝对路径，顺序与传入顺序一致。
+    """
+    return _collect_paths(argv, SUPPORTED_EXTENSIONS)
+
+
+def parse_cardnotes_paths(argv: Optional[Iterable[str]]) -> List[str]:
+    """从命令行参数里挑出 .cardnotes 卡片文件"""
+    return _collect_paths(argv, (CARDNOTES_EXTENSION,))
 
 
 def book_name_for_path(path: str) -> str:
@@ -96,12 +107,15 @@ def send_open_request(paths: List[str], address: Optional[str] = None) -> bool:
 class QuickOpenServer:
     """命名管道监听线程
 
-    callback(paths) 在独立线程里执行，导入大文件时不会阻塞后续请求的接收。
+    callback(paths) 处理书籍文件，card_callback(paths) 处理 .cardnotes 卡片；
+    两者都在独立线程里执行，导入大文件时不会阻塞后续请求的接收。
     """
 
     def __init__(self, callback: Callable[[List[str]], None],
-                 address: Optional[str] = None) -> None:
+                 address: Optional[str] = None,
+                 card_callback: Optional[Callable[[List[str]], None]] = None) -> None:
         self._callback = callback
+        self._card_callback = card_callback
         self.address = address or pipe_address()
         self._listener = None
         self._thread: Optional[threading.Thread] = None
@@ -146,18 +160,25 @@ class QuickOpenServer:
                     pass
             try:
                 payload = json.loads(raw.decode('utf-8'))
-                paths = parse_open_paths(payload.get('paths') or [])
+                raw_paths = payload.get('paths') or []
+                books = parse_open_paths(raw_paths)
+                cards = parse_cardnotes_paths(raw_paths)
             except Exception as e:
                 logger.warning(f"快速打开请求格式无效: {e}")
                 continue
-            if not paths:
-                continue
-            threading.Thread(
-                target=self._invoke, args=(paths,), daemon=True).start()
+            if books:
+                threading.Thread(
+                    target=self._invoke, args=(self._callback, books),
+                    daemon=True).start()
+            if cards and self._card_callback is not None:
+                threading.Thread(
+                    target=self._invoke, args=(self._card_callback, cards),
+                    daemon=True).start()
 
-    def _invoke(self, paths: List[str]) -> None:
+    def _invoke(self, callback: Callable[[List[str]], None],
+                paths: List[str]) -> None:
         try:
-            self._callback(paths)
+            callback(paths)
         except Exception as e:
             logger.error(f"处理快速打开请求失败: {e}")
 

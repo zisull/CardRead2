@@ -22,6 +22,7 @@ from src.utils.lru_cache import LRUCache
 from src.web.api_helpers import AVAILABLE_LAYOUTS, LAYOUTS_META
 from src.web.api_annotations import AnnotationsMixin
 from src.web.api_books import BooksMixin
+from src.web.api_card_notes import CardNotesMixin
 from src.web.api_notes import NotesMixin
 from src.web.api_quick_open import QuickOpenMixin
 from src.web.api_reader import ReaderMixin
@@ -40,9 +41,9 @@ from src.config import PREVIEW_CACHE_CAPACITY, COVER_CACHE_CAPACITY
 __all__ = ['Api', 'AVAILABLE_LAYOUTS', 'LAYOUTS_META']
 
 
-class Api(BooksMixin, NotesMixin, ReaderMixin, ReadingAssistMixin, AnnotationsMixin,
-          ThemesMixin, StatsMixin, TTSMixin, StorageMixin, SyncMixin,
-          WindowsMixin, UpdateMixin, QuickOpenMixin):
+class Api(BooksMixin, NotesMixin, CardNotesMixin, ReaderMixin, ReadingAssistMixin,
+          AnnotationsMixin, ThemesMixin, StatsMixin, TTSMixin, StorageMixin,
+          SyncMixin, WindowsMixin, UpdateMixin, QuickOpenMixin):
     """pywebview API 类
 
     所有公共方法都可以被 JavaScript 调用。
@@ -64,7 +65,7 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, ReadingAssistMixin, AnnotationsMi
     - QuickOpenMixin:   命令行/右键快速打开、.md 关联注册
     """
 
-    def __init__(self):
+    def __init__(self, card_only: bool = False):
         self._window = None
         self._reader_windows: Dict[str, Any] = {}
 
@@ -102,6 +103,19 @@ class Api(BooksMixin, NotesMixin, ReaderMixin, ReadingAssistMixin, AnnotationsMi
         self._search_index = SearchIndex(search_index_path)
 
         self._init_notes()
+        self._init_card_notes()
+
+        if card_only:
+            # 双击 .cardnotes 的轻量进程：不扫书库、不建主窗、不启动托盘/热键/更新
+            self._tray = None
+            self._quitting = False
+            self._boss_hidden = False
+            self._edge_dock = None
+            settings = self._data_store.get_all_settings()
+            self._theme_manager.current_theme = settings.get('current_theme', '深渊')
+            logger.info("便签卡片模式启动（跳过书架扫描与托盘）")
+            return
+
         self._init_update()
         # 朗读音频不常驻：启动清掉上次运行留下的临时文件
         self._reset_tts_session()

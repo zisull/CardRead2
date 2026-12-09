@@ -15,6 +15,7 @@ import pytest
 from src.core.quick_open import (
     QuickOpenServer,
     book_name_for_path,
+    parse_cardnotes_paths,
     parse_open_paths,
     send_open_request,
 )
@@ -49,6 +50,18 @@ def test_book_name_for_path_sanitizes_illegal_chars(tmp_path):
         os.path.join(str(tmp_path), '第一章：开始?.md')) == '第一章：开始_'
     assert book_name_for_path(
         os.path.join(str(tmp_path), '..hidden.md')) == 'hidden'
+
+
+def test_parse_cardnotes_paths_only_accepts_cardnotes(tmp_path):
+    card = tmp_path / '便签.cardnotes'
+    md = tmp_path / 'book.md'
+    card.write_text('{}', encoding='utf-8')
+    md.write_text('内容', encoding='utf-8')
+
+    assert parse_cardnotes_paths([str(card), str(md), '--flag']) == [
+        os.path.abspath(str(card))]
+    # 书籍解析不会把 .cardnotes 当成书
+    assert parse_open_paths([str(card), str(md)]) == [os.path.abspath(str(md))]
 
 
 def test_build_launch_command_frozen():

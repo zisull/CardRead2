@@ -193,6 +193,17 @@ async function exportNoteMd(noteId) {
     } catch (e) { showToast('导出失败'); }
 }
 
+async function exportNoteCardnotes(noteId) {
+    try {
+        var result = await api().export_note_cardnotes(noteId);
+        if (result && result.success) {
+            if (!result.cancelled) showToast('已导出卡片: ' + (result.path || ''));
+        } else if (result && result.error && result.error !== '用户取消') {
+            showToast(result.error);
+        }
+    } catch (e) { showToast('导出卡片失败'); }
+}
+
 async function updateNoteGroup(noteId, group) {
     try {
         await api().update_note(noteId, null, null, null, group);
@@ -295,6 +306,7 @@ function renderNotes() {
         parts.push('<button class="note-action-btn" onclick="event.stopPropagation();openNoteViewer(\'' + note.id + '\')" title="桌面展示">📌</button>');
         parts.push('<button class="note-action-btn" onclick="event.stopPropagation();duplicateNote(\'' + note.id + '\')" title="复制便签">📋</button>');
         parts.push('<button class="note-action-btn" onclick="event.stopPropagation();exportNoteMd(\'' + note.id + '\')" title="导出为 .md">💾</button>');
+        parts.push('<button class="note-action-btn" onclick="event.stopPropagation();exportNoteCardnotes(\'' + note.id + '\')" title="导出为卡片文件 (.cardnotes)">🗂️</button>');
         parts.push('<button class="note-action-btn-danger" onclick="event.stopPropagation();deleteNote(\'' + note.id + '\')" title="删除">🗑️</button>');
         parts.push('</div>');
         parts.push('</div>');

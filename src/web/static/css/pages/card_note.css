@@ -1,0 +1,102 @@
+/* 便签卡片窗：复用 notes_viewer.css 的 Markdown 排版，这里只补卡片专用控件 */
+:root {
+    --cardnote-font: 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    --cardnote-size: 13px;
+}
+.content-area p,
+.content-area li,
+.edit-area {
+    font-family: var(--cardnote-font);
+}
+.content-area p,
+.content-area li { font-size: var(--cardnote-size); }
+.edit-area { font-size: var(--cardnote-size); }
+
+.card-note-card { border-radius: 8px; }
+
+.color-dot {
+    width: 7px;
+    height: 7px;
+    opacity: 0.85;
+}
+
+.card-notice {
+    flex-shrink: 0;
+    margin: 0 10px 6px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    font-size: 10px;
+    line-height: 1.6;
+    color: var(--warning, #fdcb6e);
+    background: rgba(253, 203, 110, 0.09);
+    border: 1px solid rgba(253, 203, 110, 0.22);
+    user-select: text;
+}
+
+.card-status {
+    height: 24px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    font-size: 10px;
+    color: var(--fg3);
+    border-top: 1px solid var(--card-border);
+    user-select: none;
+}
+.card-status .status-btn {
+    border: none;
+    background: transparent;
+    color: var(--fg3);
+    font-size: 10px;
+    font-family: inherit;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+.card-status .status-btn:hover {
+    color: var(--accent);
+    background: var(--card);
+}
+
+.card-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 3000;
+}
+.card-modal.active { display: flex; }
+.card-modal-box {
+    width: min(300px, calc(100vw - 32px));
+    background: var(--bg2);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 14px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+.card-modal-title { font-size: 12px; color: var(--fg); margin-bottom: 8px; }
+.card-modal-text { font-size: 11px; color: var(--fg3); line-height: 1.7; user-select: text; }
+.card-modal-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+.card-modal-actions .status-btn {
+    border: 1px solid var(--card-border);
+    background: var(--card);
+    color: var(--fg);
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+    padding: 5px 10px;
+    border-radius: 6px;
+}
+.card-modal-actions .status-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}

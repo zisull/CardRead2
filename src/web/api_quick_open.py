@@ -14,8 +14,11 @@ from loguru import logger
 
 from src.core.quick_open import book_name_for_path, parse_open_paths
 from src.utils.file_association import (
+    get_cardnotes_association_status,
     get_file_association_status,
+    register_cardnotes_association,
     register_file_association,
+    remove_cardnotes_association,
     remove_file_association,
 )
 
@@ -90,3 +93,14 @@ class QuickOpenMixin:
 
     def remove_md_association(self) -> Dict[str, Any]:
         return remove_file_association()
+
+    # ── .cardnotes 默认关联 ──
+
+    def get_cardnotes_association_status(self) -> Dict[str, Any]:
+        return get_cardnotes_association_status()
+
+    def register_cardnotes_association(self) -> Dict[str, Any]:
+        return register_cardnotes_association()
+
+    def remove_cardnotes_association(self) -> Dict[str, Any]:
+        return remove_cardnotes_association()

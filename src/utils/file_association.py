@@ -16,10 +16,16 @@ from typing import Any, Dict, Optional
 
 from loguru import logger
 
+from src.config import CARDNOTES_EXTENSION
+
 PROG_ID = 'CardRead2.Markdown'
 MENU_TEXT = '用紫苏阅读器打开'
 FRIENDLY_NAME = '紫苏阅读器'
 TYPE_NAME = 'Markdown 文档'
+
+# 便签卡片独立 ProgID：双击 .cardnotes 默认用它，不影响其它文件类型
+CARDNOTES_PROG_ID = 'CardRead2.CardNotes'
+CARDNOTES_TYPE_NAME = '便签卡片文件'
 
 _MD_KEY = r'Software\Classes\.md'
 _MD_OPEN_WITH_KEY = _MD_KEY + r'\OpenWithProgids'
@@ -27,6 +33,10 @@ _SYSTEM_MD_KEY = r'Software\Classes\SystemFileAssociations\.md'
 _MENU_KEY = _SYSTEM_MD_KEY + r'\shell\CardRead2'
 _PROG_ID_KEY = 'Software\\Classes\\' + PROG_ID
 _APP_KEY = r'Software\Classes\Applications\CardRead2.exe'
+
+_CARDNOTES_KEY = 'Software\\Classes\\' + CARDNOTES_EXTENSION
+_CARDNOTES_OPEN_WITH_KEY = _CARDNOTES_KEY + r'\OpenWithProgids'
+_CARDNOTES_PROG_ID_KEY = 'Software\\Classes\\' + CARDNOTES_PROG_ID
 
 _SHCNE_ASSOCCHANGED = 0x08000000
 _SHCNF_IDLIST = 0x0000
@@ -220,3 +230,81 @@ def get_file_association_status() -> Dict[str, Any]:
         return {'success': True, 'registered': False,
                 'command': build_launch_command(), 'menu_text': MENU_TEXT,
                 'detail': str(e)}
+
+
+# ── .cardnotes 默认关联 ──
+
+def register_cardnotes_association() -> Dict[str, Any]:
+    """把 .cardnotes 默认关联到本应用（幂等，可重复调用来修复）"""
+    if sys.platform != 'win32':
+        return {'success': False, 'registered': False, 'error': '仅支持 Windows'}
+    try:
+        winreg = _winreg()
+        root = winreg.HKEY_CURRENT_USER
+        command = build_launch_command()
+        icon = _default_icon()
+
+        # 默认值指向稳定 ProgID，双击直接走本应用
+        _set_default(root, _CARDNOTES_KEY, CARDNOTES_PROG_ID)
+        with winreg.CreateKeyEx(root, _CARDNOTES_OPEN_WITH_KEY,
+                                0, winreg.KEY_WRITE) as key:
+            winreg.SetValueEx(key, CARDNOTES_PROG_ID, 0, winreg.REG_NONE, b'')
+
+        _set_default(root, _CARDNOTES_PROG_ID_KEY, CARDNOTES_TYPE_NAME)
+        _set_default(root, _CARDNOTES_PROG_ID_KEY + r'\DefaultIcon', icon)
+        _set_default(root, _CARDNOTES_PROG_ID_KEY + r'\shell\open',
+                     '打开便签卡片')
+        _set_default(root, _CARDNOTES_PROG_ID_KEY + r'\shell\open\command', command)
+
+        _notify_shell()
+        logger.info(f"已注册 .cardnotes 默认关联: {command}")
+        return {'success': True, 'registered': True, 'command': command}
+    except Exception as e:
+        logger.error(f"注册 .cardnotes 关联失败: {e}")
+        return {'success': False, 'registered': False, 'error': str(e)}
+
+
+def remove_cardnotes_association() -> Dict[str, Any]:
+    """移除本应用写入的 .cardnotes 关联，不影响其它程序"""
+    if sys.platform != 'win32':
+        return {'success': False, 'registered': False, 'error': '仅支持 Windows'}
+    try:
+        winreg = _winreg()
+        root = winreg.HKEY_CURRENT_USER
+        # 只有默认值仍指向本应用时才清掉，避免误删其它程序的选择
+        try:
+            if _read_default(root, _CARDNOTES_KEY) == CARDNOTES_PROG_ID:
+                _delete_value(root, _CARDNOTES_KEY, '')
+        except OSError:
+            pass
+        _delete_value(root, _CARDNOTES_OPEN_WITH_KEY, CARDNOTES_PROG_ID)
+        _delete_tree(root, _CARDNOTES_PROG_ID_KEY)
+        _notify_shell()
+        logger.info("已移除 .cardnotes 默认关联")
+        return {'success': True, 'registered': False}
+    except Exception as e:
+        logger.error(f"移除 .cardnotes 关联失败: {e}")
+        return {'success': False, 'registered': False, 'error': str(e)}
+
+
+def get_cardnotes_association_status() -> Dict[str, Any]:
+    """检查 .cardnotes 默认值、OpenWith 与启动命令是否完整"""
+    if sys.platform != 'win32':
+        return {'success': False, 'registered': False, 'error': '仅支持 Windows'}
+    try:
+        winreg = _winreg()
+        root = winreg.HKEY_CURRENT_USER
+        command = build_launch_command()
+        current_default = ''
+        with suppress(OSError):
+            current_default = _read_default(root, _CARDNOTES_KEY)
+        registered = (
+            current_default == CARDNOTES_PROG_ID
+            and _has_value(root, _CARDNOTES_OPEN_WITH_KEY, CARDNOTES_PROG_ID)
+            and _read_default(root, _CARDNOTES_PROG_ID_KEY + r'\shell\open\command')
+            == command
+        )
+        return {'success': True, 'registered': registered, 'command': command}
+    except OSError as e:
+        return {'success': True, 'registered': False,
+                'command': build_launch_command(), 'detail': str(e)}

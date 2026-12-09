@@ -513,10 +513,21 @@ function _injectQuickOpenCard() {
         '</div>' +
         '<div style="font-size:10px;color:var(--fg3);line-height:1.7;margin-top:6px;">' +
         '只写入当前用户注册表，无需管理员权限；在 .md 右键菜单新增「用紫苏阅读器打开」，' +
-        '不修改 .md 的默认打开方式。</div>';
+        '不修改 .md 的默认打开方式。</div>' +
+        '<div class="is-divider" style="margin:12px 0;"></div>' +
+        '<div style="font-size:11px;color:var(--fg);margin-bottom:6px;">🗂️ 便签卡片 (.cardnotes)</div>' +
+        '<div id="cardnotesAssocStatus" style="font-size:11px;color:var(--fg3);">检测中…</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">' +
+        '<button class="btn btn-ghost" id="cardnotesRegisterBtn">注册 / 修复</button>' +
+        '<button class="btn btn-ghost" id="cardnotesRemoveBtn">移除</button>' +
+        '</div>' +
+        '<div style="font-size:10px;color:var(--fg3);line-height:1.7;margin-top:6px;">' +
+        '双击 .cardnotes 直接用悬浮卡片打开；只写当前用户注册表，不改其它文件的关联。</div>';
     host.appendChild(card);
     card.querySelector('#quickOpenRegisterBtn').addEventListener('click', registerQuickOpenAssociation);
     card.querySelector('#quickOpenRemoveBtn').addEventListener('click', removeQuickOpenAssociation);
+    card.querySelector('#cardnotesRegisterBtn').addEventListener('click', registerCardNotesAssociation);
+    card.querySelector('#cardnotesRemoveBtn').addEventListener('click', removeCardNotesAssociation);
 }
 
 async function _loadQuickOpenCard() {
@@ -537,6 +548,23 @@ async function _loadQuickOpenCard() {
     } catch (e) {
         if (status) status.textContent = '无法读取注册表状态';
     }
+
+    const cardStatus = document.getElementById('cardnotesAssocStatus');
+    if (!cardStatus) return;
+    try {
+        const c = await api().get_cardnotes_association_status();
+        if (!c || !c.success) {
+            cardStatus.textContent = (c && c.error) || '无法读取注册表状态';
+            cardStatus.style.color = 'var(--fg3)';
+            return;
+        }
+        cardStatus.textContent = c.registered
+            ? '已注册：双击 .cardnotes 会以悬浮卡片打开'
+            : '未注册：点「注册 / 修复」后生效';
+        cardStatus.style.color = c.registered ? 'var(--success)' : 'var(--fg3)';
+    } catch (e) {
+        cardStatus.textContent = '无法读取注册表状态';
+    }
 }
 
 async function registerQuickOpenAssociation() {
@@ -554,6 +582,26 @@ async function removeQuickOpenAssociation() {
     try {
         const r = await api().remove_md_association();
         if (r && r.success) showToast('已移除 .md 右键打开');
+        else showToast((r && r.error) || '移除失败');
+        _loadQuickOpenCard();
+    } catch (e) { showToast('移除失败'); }
+}
+
+async function registerCardNotesAssociation() {
+    if (!api()) return;
+    try {
+        const r = await api().register_cardnotes_association();
+        if (r && r.success) showToast('已注册 .cardnotes 默认关联');
+        else showToast((r && r.error) || '注册失败');
+        _loadQuickOpenCard();
+    } catch (e) { showToast('注册失败'); }
+}
+
+async function removeCardNotesAssociation() {
+    if (!api()) return;
+    try {
+        const r = await api().remove_cardnotes_association();
+        if (r && r.success) showToast('已移除 .cardnotes 默认关联');
         else showToast((r && r.error) || '移除失败');
         _loadQuickOpenCard();
     } catch (e) { showToast('移除失败'); }

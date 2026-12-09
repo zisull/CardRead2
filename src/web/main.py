@@ -59,7 +59,12 @@ import webview
 from loguru import logger
 
 from src.config import APP_DISPLAY_NAME, APP_VERSION
-from src.core.quick_open import QuickOpenServer, parse_open_paths, send_open_request
+from src.core.quick_open import (
+    QuickOpenServer,
+    parse_cardnotes_paths,
+    parse_open_paths,
+    send_open_request,
+)
 from src.utils.file_utils import get_appdata_dir, get_books_dir, get_bundle_base_path, cleanup_drag_temp_files
 from src.web.api import Api, AVAILABLE_LAYOUTS
 from src.web.webview_tweaks import enable_native_context_menu
@@ -286,24 +291,56 @@ def _forward_quick_open(paths, timeout: float = 3.0) -> bool:
     return bool(outcome.get('ok'))
 
 
-def _run_app(quick_open_paths, owns_lock: bool) -> None:
+def _run_app(quick_open_paths, card_paths, owns_lock: bool) -> None:
     setup_logging()
-    
+
     # 清理残留的临时文件
     _cleanup_temp_files()
     _is_pyinstaller = getattr(sys, 'frozen', False)
     _mode = 'Nuitka' if _is_nuitka else ('PyInstaller' if _is_pyinstaller else '源码')
     logger.info(f"启动 | v{APP_VERSION} | {_mode}")
-    
-    api = Api()
+
+    # 只双击了 .cardnotes：轻量模式，不建书架、不扫书库、不显示托盘
+    card_only = bool(card_paths) and not quick_open_paths
+    api = Api(card_only=card_only)
+
+    if card_only:
+        pipe_server = QuickOpenServer(
+            api.handle_quick_open_paths,
+            card_callback=api.open_cardnotes_paths,
+        )
+        pipe_server.start()
+
+        # 必须在 webview.start 之前建窗：没有主书架窗时，事件循环需要一个初始窗
+        try:
+            result = api.open_cardnotes_paths(card_paths)
+            logger.info(f"启动卡片文件已处理: {result}")
+        except Exception as e:
+            logger.error(f"打开卡片文件失败: {e}")
+
+        try:
+            webview.start(debug=False)
+        except Exception as e:
+            logger.error(f"webview启动失败: {e}")
+            raise
+        finally:
+            pipe_server.stop()
+            api.close_all_cardnote_windows()
+            api.close_all_note_windows()
+            api._save_immediate()
+            if hasattr(api, '_search_index') and api._search_index:
+                api._search_index.close()
+            if owns_lock:
+                _release_lock()
+        return
 
     layout = api.get_home_layout()
     html_path = get_html_path(layout)
     logger.info(f"布局: {layout}")
-    
+
     if not os.path.isfile(html_path):
         logger.error(f"HTML文件不存在: {html_path}")
-    
+
     # 上次调整过的窗口尺寸沿用，避免每次启动都回到 1200×800
     win_size = api.get_saved_main_window_size()
     geom = api.get_saved_main_window_geometry()
@@ -324,7 +361,7 @@ def _run_app(quick_open_paths, owns_lock: bool) -> None:
         create_kwargs['x'] = geom['x']
         create_kwargs['y'] = geom['y']
     window = webview.create_window(**create_kwargs)
-    
+
     api._window = window
     enable_native_context_menu(window)
     # 屏幕变化/上次坐标越界时，窗口就绪后夹回当前显示器可视区域
@@ -333,19 +370,26 @@ def _run_app(quick_open_paths, owns_lock: bool) -> None:
 
     api.start_update_watchdog()
 
-    # 常驻管道：后启动的进程把文件路径转发到这里，由本实例导入并打开
-    pipe_server = QuickOpenServer(api.handle_quick_open_paths)
+    # 常驻管道：后启动的进程把文件路径转发到这里，由本实例导入/打开
+    pipe_server = QuickOpenServer(
+        api.handle_quick_open_paths,
+        card_callback=api.open_cardnotes_paths,
+    )
     pipe_server.start()
 
     def _open_initial_files():
         try:
-            result = api.handle_quick_open_paths(quick_open_paths)
-            logger.info(f"启动文件已处理: {result}")
+            if quick_open_paths:
+                result = api.handle_quick_open_paths(quick_open_paths)
+                logger.info(f"启动文件已处理: {result}")
+            if card_paths:
+                result = api.open_cardnotes_paths(card_paths)
+                logger.info(f"启动卡片文件已处理: {result}")
         except Exception as e:
             logger.error(f"启动文件打开失败: {e}")
 
     try:
-        if quick_open_paths:
+        if quick_open_paths or card_paths:
             webview.start(_open_initial_files, debug=False)
         else:
             webview.start(debug=False)
@@ -354,6 +398,7 @@ def _run_app(quick_open_paths, owns_lock: bool) -> None:
         raise
     finally:
         pipe_server.stop()
+        api.close_all_cardnote_windows()
         api.close_all_note_windows()
         # 朗读音频不常驻，退出时一并清掉
         try:
@@ -371,13 +416,17 @@ def _run_app(quick_open_paths, owns_lock: bool) -> None:
 
 
 def main():
-    quick_open_paths = parse_open_paths(sys.argv[1:])
+    raw_paths = sys.argv[1:]
+    quick_open_paths = parse_open_paths(raw_paths)
+    card_paths = parse_cardnotes_paths(raw_paths)
+    launch_paths = quick_open_paths + card_paths
+
     owns_lock = _check_single_instance()
     if not owns_lock:
-        if quick_open_paths and _forward_quick_open(quick_open_paths):
+        if launch_paths and _forward_quick_open(launch_paths):
             logger.info("已把打开请求转交给现有实例")
             return
-        if not quick_open_paths:
+        if not launch_paths:
             logger.warning("检测到已有实例运行，退出")
             return
         # 转发失败不能丢请求：降级为独立实例自行打开（共享配置目录的风险可接受）
@@ -386,7 +435,7 @@ def main():
     if owns_lock:
         # 注册清理函数，确保进程退出时释放文件锁
         atexit.register(_release_file_lock)
-    _run_app(quick_open_paths, owns_lock)
+    _run_app(quick_open_paths, card_paths, owns_lock)
 
 
 if __name__ == '__main__':
