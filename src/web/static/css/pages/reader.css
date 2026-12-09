@@ -265,95 +265,96 @@
         }
         .full-text .ch-title.active-ch { color: var(--accent); }
 
-        /* ── 底部沉浸式状态条：标题 / 进度 / 目录入口 / 拖动跳转一体 ── */
+        /* ── 底部单行薄状态条：标题靠右，进度与跳转收在中间偏右 ── */
         .bottom-bar {
-            display: grid;
-            grid-template-columns: auto minmax(0, 1fr) auto auto;
-            grid-template-rows: 1fr 12px;
-            column-gap: 2px;
-            height: 44px; padding: 0 8px;
+            display: flex; align-items: center; gap: 4px;
+            height: 26px; padding: 0 8px;
             flex-shrink: 0; font-size: 10px; color: var(--tip);
             background: transparent;
+            border-top: 1px solid rgba(255,255,255,0.045);
             position: relative; z-index: 10;
+            white-space: nowrap;
             user-select: none; -webkit-user-select: none;
         }
         .bottom-bar .nav-btn {
-            grid-row: 1; align-self: center;
-            width: 26px; height: 26px; border: none;
-            border-radius: 6px; background: transparent; color: var(--tip);
-            font-size: 14px; cursor: pointer; display: inline-flex;
-            align-items: center; justify-content: center; transition: color 0.18s ease, background 0.18s ease;
-            font-weight: bold;
+            flex: 0 0 auto;
+            width: 22px; height: 22px; border: none;
+            border-radius: 4px; background: transparent; color: var(--tip);
+            font-size: 13px; cursor: pointer; display: inline-flex;
+            align-items: center; justify-content: center; transition: color 0.15s ease;
+            font-weight: bold; opacity: 0.7;
         }
-        .bottom-bar .nav-btn:hover { color: var(--fg); background: rgba(255,255,255,0.06); }
-        .bottom-bar .nav-btn:disabled { opacity: 0.3; cursor: default; }
-
-        .status-strip {
-            grid-row: 1; min-width: 0; height: 28px;
-            display: flex; align-items: center; gap: 8px;
-            padding: 0 4px; border-radius: 6px; cursor: pointer;
-            transition: background 0.18s ease;
+        .bottom-bar .nav-btn:hover { color: var(--fg); opacity: 1; }
+        .bottom-bar .nav-btn:disabled { opacity: 0.25; cursor: default; }
+        .status-time {
+            flex: 0 0 auto; margin-right: 2px;
+            font-variant-numeric: tabular-nums; opacity: 0.42;
         }
-        .status-strip:hover { background: rgba(255,255,255,0.05); }
-        .status-title {
-            flex: 1 1 auto; min-width: 0;
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-            color: var(--fg); font-size: 11.5px;
+        .status-progress {
+            flex: 0 0 auto; display: flex; align-items: center; gap: 5px;
+            margin-left: auto;
         }
-        .status-meta { flex: 0 0 auto; display: flex; align-items: baseline; gap: 7px; }
         .hud-pct {
-            min-width: 36px; text-align: right;
-            color: var(--accent); font-size: 12px; font-weight: 600;
+            min-width: 3.4ch; text-align: right;
+            color: var(--accent); font-size: 11.5px; font-weight: 600;
             font-variant-numeric: tabular-nums;
         }
         .hud-chapter {
-            min-width: 58px; text-align: right; white-space: nowrap;
-            color: var(--tip); opacity: 0.72;
+            white-space: nowrap; opacity: 0.62;
             font-variant-numeric: tabular-nums;
         }
-        .status-time {
-            grid-row: 1; margin-left: 4px;
-            font-variant-numeric: tabular-nums; opacity: 0.6;
-        }
-
-        /* 常驻细进度轨：整条底栏共用，悬停加粗，拖动即跳转 */
+        /* 短进度轨：不横贯底栏，悬停加粗，拖动跳转 */
         .status-seek {
-            grid-column: 1 / -1; grid-row: 2;
-            height: 12px; display: flex; align-items: center;
+            flex: 0 0 74px; width: 74px; height: 14px;
+            display: flex; align-items: center;
         }
         #hudSlider {
             -webkit-appearance: none; appearance: none;
-            width: 100%; height: 12px; margin: 0; padding: 0;
+            width: 100%; height: 14px; margin: 0; padding: 0;
             background: transparent; cursor: pointer;
         }
         #hudSlider:focus { outline: none; }
         #hudSlider::-webkit-slider-runnable-track {
-            height: 3px; border-radius: 3px;
+            height: 2px; border-radius: 2px;
             background: linear-gradient(to right,
                 var(--accent) 0%, var(--accent) var(--seek, 0%),
-                rgba(255,255,255,0.10) var(--seek, 0%), rgba(255,255,255,0.10) 100%);
+                rgba(255,255,255,0.08) var(--seek, 0%), rgba(255,255,255,0.08) 100%);
             transition: height 0.12s ease;
         }
-        .bottom-bar:hover #hudSlider::-webkit-slider-runnable-track { height: 4px; }
+        .bottom-bar:hover #hudSlider::-webkit-slider-runnable-track { height: 3px; }
         #hudSlider::-webkit-slider-thumb {
             -webkit-appearance: none; appearance: none;
-            width: 9px; height: 9px; margin-top: -3px; border-radius: 50%;
+            width: 8px; height: 8px; margin-top: -3px; border-radius: 50%;
             background: var(--accent); opacity: 0;
-            box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+            box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.16);
             transition: opacity 0.12s ease;
         }
         .bottom-bar:hover #hudSlider::-webkit-slider-thumb,
         #hudSlider:focus::-webkit-slider-thumb { opacity: 1; }
-
-        /* 窄窗：先去掉时间，再收成极简（只保留进度与章号/页数） */
-        @media (max-width: 459px) {
+        /* 标题区右对齐，是整条底栏的视觉重心 */
+        .status-strip {
+            flex: 0 0 36%; width: 36%; height: 24px;
+            display: flex; align-items: center; justify-content: flex-end;
+            padding: 0 2px; cursor: pointer;
+        }
+        .status-title {
+            max-width: 100%; min-width: 0;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            text-align: right; color: var(--fg); font-size: 11.5px;
+            font-weight: 500; letter-spacing: 0.2px; opacity: 0.9;
+            transition: color 0.15s ease;
+        }
+        .status-strip:hover .status-title { color: var(--accent); }
+        /* 窄窗只做隐藏，不折行：时间 → 翻页按钮 → 章号/页数 */
+        @media (max-width: 429px) {
             .status-time { display: none; }
         }
-        @media (max-width: 359px) {
-            .bottom-bar { padding: 0 4px; }
-            .status-strip { justify-content: center; }
-            .status-title { display: none; }
-            .hud-chapter { min-width: 52px; }
+        @media (max-width: 379px) {
+            .bottom-bar .nav-btn { display: none; }
+        }
+        @media (max-width: 339px) {
+            .bottom-bar { padding: 0 6px; gap: 3px; }
+            .hud-chapter { display: none; }
             .content-area { padding-left: 16px; padding-right: 16px; }
         }
         .theme-toggle {
