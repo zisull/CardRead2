@@ -291,10 +291,13 @@
             font-variant-numeric: tabular-nums; opacity: 0.42;
         }
         .status-progress {
-            flex: 0 0 auto; display: flex; align-items: center; gap: 5px;
-            margin-left: auto;
+            flex: 1 1 auto; min-width: 0;
+            display: flex; align-items: center; gap: 5px;
+            margin: 0 10px;
         }
+        /* 底栏中段只去掉百分比，保留章号/页数 */
         .hud-pct {
+            display: none;
             min-width: 3.4ch; text-align: right;
             color: var(--accent); font-size: 11.5px; font-weight: 600;
             font-variant-numeric: tabular-nums;
@@ -303,9 +306,9 @@
             white-space: nowrap; opacity: 0.62;
             font-variant-numeric: tabular-nums;
         }
-        /* 短进度轨：不横贯底栏，悬停加粗，拖动跳转 */
+        /* 细长进度轨：横贯中段，悬停加粗提示可拖 */
         .status-seek {
-            flex: 0 0 74px; width: 74px; height: 14px;
+            flex: 1 1 auto; width: auto; min-width: 48px; height: 14px;
             display: flex; align-items: center;
         }
         #hudSlider {
@@ -321,7 +324,8 @@
                 rgba(255,255,255,0.08) var(--seek, 0%), rgba(255,255,255,0.08) 100%);
             transition: height 0.12s ease;
         }
-        .bottom-bar:hover #hudSlider::-webkit-slider-runnable-track { height: 3px; }
+        .bottom-bar:hover #hudSlider::-webkit-slider-runnable-track { height: 4px; }
+        .bottom-bar:hover #hudSlider::-webkit-slider-thumb { margin-top: -2px; }
         #hudSlider::-webkit-slider-thumb {
             -webkit-appearance: none; appearance: none;
             width: 8px; height: 8px; margin-top: -3px; border-radius: 50%;
@@ -354,7 +358,6 @@
         }
         @media (max-width: 339px) {
             .bottom-bar { padding: 0 6px; gap: 3px; }
-            .hud-chapter { display: none; }
             .content-area { padding-left: 16px; padding-right: 16px; }
         }
         .theme-toggle {

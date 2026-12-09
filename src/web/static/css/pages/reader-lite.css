@@ -12,11 +12,9 @@ body.lite-reader .bottom-bar:hover { opacity: 1; }
 
 body.lite-reader #timeInfo,
 body.lite-reader #prevBtn,
-body.lite-reader #nextBtn,
-body.lite-reader .status-seek,
-body.lite-reader .hud-chapter { display: none; }
+body.lite-reader #nextBtn { display: none; }
 
-body.lite-reader .status-progress { margin-left: auto; gap: 0; }
+body.lite-reader .status-progress { margin: 0 6px; gap: 5px; }
 body.lite-reader .hud-pct { font-size: 10.5px; }
 body.lite-reader .status-strip {
     flex: 1 1 auto; width: auto; height: 18px; padding-right: 0;

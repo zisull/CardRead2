@@ -209,6 +209,15 @@ def test_reader_lite_mode_switch():
     assert 'body.lite-reader .bottom-bar' in css
     assert 'display: none' in css
 
+    base_css = ' '.join(_read(
+        os.path.join(STATIC_DIR, 'css', 'pages', 'reader.css')).split())
+    assert '.hud-pct { display: none;' in base_css
+    assert '.hud-chapter {' in base_css
+    assert '.hud-chapter { display: none; }' not in base_css
+    assert '.status-seek { flex: 1 1 auto; width: auto; min-width: 48px;' in base_css
+    assert '#hudSlider::-webkit-slider-runnable-track { height: 2px;' in base_css
+    assert 'height: 4px; }' in base_css
+
     js = _read(os.path.join(STATIC_DIR, 'js', 'reader', 'reader-window.js'))
     assert 'function applyLiteMode' in js
     assert 'function toggleLiteMode' in js
