@@ -1,0 +1,27 @@
+/* 轻阅版：只收敛视觉，不改 DOM，切换回正常版即可完全恢复 */
+body.lite-reader .title-bar .tool-btn,
+body.lite-reader #themeToggle { display: none; }
+
+body.lite-reader .bottom-bar {
+    height: 20px; padding: 0 8px;
+    border-top-color: transparent;
+    opacity: 0.72;
+    transition: opacity 0.18s ease;
+}
+body.lite-reader .bottom-bar:hover { opacity: 1; }
+
+body.lite-reader #timeInfo,
+body.lite-reader #prevBtn,
+body.lite-reader #nextBtn,
+body.lite-reader .status-seek,
+body.lite-reader .hud-chapter { display: none; }
+
+body.lite-reader .status-progress { margin-left: auto; gap: 0; }
+body.lite-reader .hud-pct { font-size: 10.5px; }
+body.lite-reader .status-strip {
+    flex: 1 1 auto; width: auto; height: 18px; padding-right: 0;
+}
+body.lite-reader .status-title { font-size: 10.5px; opacity: 0.78; }
+body.lite-reader .bottom-bar:hover .status-title { opacity: 1; }
+
+body.lite-reader .content-area { padding-left: 20px; padding-right: 20px; }

@@ -99,7 +99,7 @@
             try { bookName = await api().get_current_book_name(); } catch (e) {}
             if (!bookName) { $el.content.textContent = '未指定书籍'; return; }
 
-            await Promise.all([loadTheme(), loadShortcutSettings(), loadBookData()]);
+            await Promise.all([loadTheme(), loadShortcutSettings(), loadLiteModePreference(), loadBookData()]);
             loadCustomFonts();
             setupProgressHud();
             if (isPdfMode) {

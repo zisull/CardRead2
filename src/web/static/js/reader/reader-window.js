@@ -297,7 +297,7 @@
                     copySep.style.display = 'none';
                 }
                 menu.style.left = Math.min(e.clientX, window.innerWidth - 180) + 'px';
-                menu.style.top = Math.min(e.clientY, window.innerHeight - 200) + 'px';
+                menu.style.top = Math.min(e.clientY, window.innerHeight - 240) + 'px';
                 menu.classList.add('active');
             });
             document.addEventListener('click', e => {
@@ -305,7 +305,31 @@
             });
         }
 
-        function ctxAction(action) {
+        function applyLiteMode(enabled, persist) {
+            const on = !!enabled;
+            document.body.classList.toggle('lite-reader', on);
+            const label = document.getElementById('ctxLiteText');
+            if (label) label.textContent = on ? '正常版' : '轻阅版';
+            if (persist) {
+                try { api().update_settings({ reader_lite_mode: on }); } catch (e) {}
+            }
+        }
+
+        // 普通点击记住选择；Shift+点击只切换当前窗口，不覆盖下次打开的偏好
+        function toggleLiteMode(temporary) {
+            const next = !document.body.classList.contains('lite-reader');
+            applyLiteMode(next, !temporary);
+            showToast(next ? '已切换到轻阅版' : '已恢复正常版');
+        }
+
+        async function loadLiteModePreference() {
+            try {
+                const all = await api().get_settings();
+                applyLiteMode(!!(all && all.reader_lite_mode), false);
+            } catch (e) {}
+        }
+
+        function ctxAction(action, evt) {
             document.getElementById('ctxMenu').classList.remove('active');
             switch (action) {
                 case 'copy':
@@ -317,6 +341,7 @@
                 case 'toc': toggleToc(); break;
                 case 'bm': toggleBookmarks(); break;
                 case 'search': toggleSearch(); break;
+                case 'lite': toggleLiteMode(!!(evt && evt.shiftKey)); break;
                 case 'autoread': adjustAutoReadSpeed(0.25); break;
                 case 'bookshelf': api().show_bookshelf(); break;
                 case 'reset': resetWindowSize(); break;

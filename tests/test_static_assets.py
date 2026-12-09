@@ -195,3 +195,21 @@ def _defined_functions_from_text(text):
     for pattern in patterns:
         names.update(pattern.findall(text))
     return names
+
+
+def test_reader_lite_mode_switch():
+    """轻阅版只靠 body class 收敛控件，必须能一键切回"""
+    html = _read(os.path.join(STATIC_DIR, 'reader.html'))
+    assert 'id="ctxLite"' in html
+    assert "ctxAction('lite', event)" in html
+    assert html.count('win-btn tool-btn') >= 5
+
+    css = _read(os.path.join(STATIC_DIR, 'css', 'pages', 'reader-lite.css'))
+    assert 'body.lite-reader .title-bar .tool-btn' in css
+    assert 'body.lite-reader .bottom-bar' in css
+    assert 'display: none' in css
+
+    js = _read(os.path.join(STATIC_DIR, 'js', 'reader', 'reader-window.js'))
+    assert 'function applyLiteMode' in js
+    assert 'function toggleLiteMode' in js
+    assert 'reader_lite_mode' in js
