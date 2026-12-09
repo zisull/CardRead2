@@ -122,8 +122,10 @@ def test_reader_bottom_status_bar_structure():
 
     css = _read(os.path.join(STATIC_DIR, 'css', 'pages', 'reader.css'))
     assert '.bottom-bar' in css
-    assert '@media (max-width: 459px)' in css
-    assert '@media (max-width: 359px)' in css
+    assert 'grid-template-rows' not in css
+    assert '@media (max-width: 429px)' in css
+    assert '@media (max-width: 379px)' in css
+    assert '@media (max-width: 339px)' in css
 
 
 def test_no_legacy_common_js():
