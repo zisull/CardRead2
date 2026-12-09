@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import uuid
 from contextlib import suppress
 from datetime import datetime
@@ -136,6 +137,33 @@ class CardNotesMixin:
                     'if(typeof initCardNote==="function")'
                     f'initCardNote({json.dumps(payload, ensure_ascii=False)});'
                 )
+            win._cardnote_ready = True
+
+        def on_closing():
+            # 自定义关闭按钮会先保存再走 close_cardnote_window；
+            # Alt+F4 / 系统关闭则先取消关闭，让前端 flush 后再来关一次。
+            # 本回调在 UI 线程同步执行，evaluate_js 必须放到独立线程，避免卡死。
+            if getattr(win, '_programmatic_close', False):
+                return True
+            if getattr(self, '_quitting', False):
+                return True
+            if not getattr(win, '_cardnote_ready', False):
+                return True
+            now = time.time()
+            if now - getattr(win, '_cardnote_close_ts', 0.0) < 1.2:
+                return False
+            win._cardnote_close_ts = now
+
+            def _ask():
+                with suppress(Exception):
+                    win.evaluate_js(
+                        'if(typeof requestCardNoteClose==="function")'
+                        'requestCardNoteClose();'
+                    )
+
+            threading.Thread(target=_ask, name='cardnote-flush-close',
+                             daemon=True).start()
+            return False
 
         def on_closed():
             with self._windows_lock:
@@ -145,6 +173,7 @@ class CardNotesMixin:
                         self._cardnote_on_top.pop(k, None)
 
         win.events.loaded += on_loaded
+        win.events.closing += on_closing
         win.events.closed += on_closed
         if geom.get('x') is not None:
             from src.web.native_window import clamp_when_ready

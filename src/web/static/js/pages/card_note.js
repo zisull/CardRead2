@@ -448,15 +448,18 @@
         });
     }
 
-    function setupClose() {
-        document.getElementById('closeBtn').addEventListener('click', async function() {
-            var ok = await persist(true);
+    function requestClose() {
+        persist(true).then(function(ok) {
             if (!ok) {
                 cardToast('窗口已保留，可重试保存或点右上角“另存为”。');
                 return;
             }
             try { api().close_cardnote_window(cardPath); } catch (e) {}
         });
+    }
+
+    function setupClose() {
+        document.getElementById('closeBtn').addEventListener('click', requestClose);
     }
 
     function setupEditButtons() {
@@ -569,6 +572,8 @@
             }
         });
     }
+
+    window.requestCardNoteClose = requestClose;
 
     // ── 入口 ──
 
