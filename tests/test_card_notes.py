@@ -213,3 +213,27 @@ def test_save_refuses_readonly_file(tmp_path):
     assert result['success'] is False
     assert result.get('readonly') is True
     assert path.read_text(encoding='utf-8') == 'not json'
+
+
+def test_save_unchanged_skips_write(tmp_path):
+    path = tmp_path / 'same.cardnotes'
+    path.write_text(cn.serialize_document(_valid_doc()), encoding='utf-8')
+    parsed = cn.read_file(str(path))
+    api = _DummyCardApi()
+    mtime = os.path.getmtime(path)
+
+    result = api.save_cardnote(
+        str(path), parsed['note'], parsed['style'], parsed['window'])
+
+    assert result['success'] is True
+    assert result['changed'] is False
+    assert os.path.getmtime(path) == mtime
+
+
+def test_should_start_hidden_only_for_card_launch_with_tray():
+    from src.web.main import should_start_hidden
+
+    assert should_start_hidden([], ['a.cardnotes'], True) is True
+    assert should_start_hidden(['book.md'], ['a.cardnotes'], True) is False
+    assert should_start_hidden([], ['a.cardnotes'], False) is False
+    assert should_start_hidden([], [], True) is False

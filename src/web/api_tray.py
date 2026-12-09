@@ -106,10 +106,9 @@ class TrayMixin:
             return False
 
     def show_main_from_tray(self) -> bool:
-        """恢复所有被隐藏的窗口；主窗已关闭则重建。"""
+        """恢复被隐藏的窗口，并确保主窗显示；主窗已关闭则重建。"""
         if getattr(self, '_boss_hidden', False):
             self.boss_key_toggle()
-            return True
         return bool(self.show_bookshelf())
 
     def hide_all_from_tray(self) -> bool:

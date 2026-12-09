@@ -130,6 +130,7 @@ class HotkeyMixin:
         """启动时初始化窗口行为状态并注册全局老板键。"""
         self._boss_hidden = False
         self._boss_saved_topmost: Dict[Any, bool] = {}
+        self._boss_saved_visible: Dict[Any, bool] = {}
         self._boss_last_ts = 0.0
         self._boss_capture_until = 0.0
         self._edge_dock = None
@@ -294,6 +295,8 @@ class HotkeyMixin:
                 items.append(('note-editor:' + str(note_id), win))
             for note_id, win in getattr(self, '_note_viewer_windows', {}).items():
                 items.append(('note-viewer:' + str(note_id), win))
+            for key, win in getattr(self, '_cardnote_windows', {}).items():
+                items.append(('cardnote:' + str(key), win))
         return items
 
     def boss_key_toggle(self) -> Dict[str, Any]:
@@ -311,27 +314,33 @@ class HotkeyMixin:
 
         try:
             from src.web import window_bounds as wb
-            from src.web.native_window import window_handle
+            from src.web.native_window import is_window_visible, window_handle
             items = self._all_app_windows()
             if not self._boss_hidden:
                 dock = getattr(self, '_edge_dock', None)
                 if dock is not None:
                     dock.suspend()
                 saved = {}
+                saved_visible = {}
                 for key, win in items:
                     with suppress(Exception):
                         hwnd = window_handle(win)
                         if hwnd:
                             saved[key] = wb.is_topmost(hwnd)
+                            saved_visible[key] = is_window_visible(hwnd)
                     with suppress(Exception):
                         self._set_window_on_top(win, False)
                     with suppress(Exception):
                         win.hide()
                 self._boss_saved_topmost = saved
+                self._boss_saved_visible = saved_visible
                 self._boss_hidden = True
                 return {'hidden': True}
 
             for key, win in items:
+                # 本来就没显示的窗口（例如卡片模式启动时隐藏的主窗）不要被带出来
+                if self._boss_saved_visible.get(key) is False:
+                    continue
                 with suppress(Exception):
                     win.show()
                 with suppress(Exception):
@@ -340,6 +349,7 @@ class HotkeyMixin:
                     with suppress(Exception):
                         self._set_window_on_top(win, True)
             self._boss_saved_topmost = {}
+            self._boss_saved_visible = {}
             self._boss_hidden = False
             dock = getattr(self, '_edge_dock', None)
             if dock is not None:
@@ -352,4 +362,5 @@ class HotkeyMixin:
     def _init_window_boss_state(self) -> None:
         self._boss_hidden = False
         self._boss_saved_topmost = {}
+        self._boss_saved_visible = {}
         self._boss_last_ts = 0.0

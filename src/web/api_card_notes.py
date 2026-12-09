@@ -51,6 +51,8 @@ class CardNotesMixin:
     def _init_card_notes(self) -> None:
         self._cardnote_windows: Dict[str, Any] = {}
         self._cardnote_on_top: Dict[str, bool] = {}
+        # 防止同一文件的两次并发请求各建一个窗口
+        self._cardnote_opening: set = set()
 
     # ── 打开 ──
 
@@ -78,6 +80,20 @@ class CardNotesMixin:
                 pass
             with self._windows_lock:
                 self._cardnote_windows.pop(key, None)
+                self._cardnote_on_top.pop(key, None)
+
+        with self._windows_lock:
+            if key in self._cardnote_opening:
+                return {'success': True, 'opening': True, 'path': path}
+            self._cardnote_opening.add(key)
+        try:
+            return self._create_cardnote_window(path, key)
+        finally:
+            with self._windows_lock:
+                self._cardnote_opening.discard(key)
+
+    def _create_cardnote_window(self, path: str, key: str) -> Dict[str, Any]:
+        import webview
 
         parsed = cn.read_file(path)
         if not parsed.get('ok') and not parsed.get('text') and parsed.get('reason') == 'io_error':
@@ -107,7 +123,10 @@ class CardNotesMixin:
             easy_drag=False,
             background_color=payload['style'].get('bg', '#0c0c14'),
             on_top=bool(payload['window'].get('always_on_top')),
+            hidden=bool(getattr(self, '_boss_hidden', False)),
         )
+        if win is None:
+            return {'success': False, 'error': '卡片窗口创建失败'}
         win._cardnotes_path = key
         enable_native_context_menu(win)
 
@@ -118,7 +137,15 @@ class CardNotesMixin:
                     f'initCardNote({json.dumps(payload, ensure_ascii=False)});'
                 )
 
+        def on_closed():
+            with self._windows_lock:
+                for k, w in list(self._cardnote_windows.items()):
+                    if w is win:
+                        self._cardnote_windows.pop(k, None)
+                        self._cardnote_on_top.pop(k, None)
+
         win.events.loaded += on_loaded
+        win.events.closed += on_closed
         if geom.get('x') is not None:
             from src.web.native_window import clamp_when_ready
             clamp_when_ready(win)
@@ -130,12 +157,18 @@ class CardNotesMixin:
         return {'success': True, 'focused': False, 'path': path}
 
     def _focus_cardnote_window(self, win) -> None:
+        if getattr(self, '_boss_hidden', False):
+            return
         with suppress(Exception):
             win.restore()
         with suppress(Exception):
             win.show()
         with suppress(Exception):
             win.evaluate_js('window.focus()')
+
+    def has_cardnote_windows(self) -> bool:
+        with self._windows_lock:
+            return bool(self._cardnote_windows)
 
     def _cardnote_payload(self, path: str, parsed: Dict[str, Any]) -> Dict[str, Any]:
         style = parsed.get('style') or {}
@@ -259,6 +292,8 @@ class CardNotesMixin:
             target += cn.CARDNOTES_EXTENSION
 
         parsed = cn.read_file(path)
+        if parsed.get('mode') != 'editable' and cn.path_key(target) == cn.path_key(path):
+            return {'success': False, 'error': '不能覆盖只读原文件，请选择其它文件名'}
         if parsed.get('mode') == 'editable':
             write = cn.save_file(target, note_data, style, window, original=parsed)
         else:

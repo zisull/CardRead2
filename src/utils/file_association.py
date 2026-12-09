@@ -244,17 +244,20 @@ def register_cardnotes_association() -> Dict[str, Any]:
         command = build_launch_command()
         icon = _default_icon()
 
-        # 默认值指向稳定 ProgID，双击直接走本应用
-        _set_default(root, _CARDNOTES_KEY, CARDNOTES_PROG_ID)
-        with winreg.CreateKeyEx(root, _CARDNOTES_OPEN_WITH_KEY,
-                                0, winreg.KEY_WRITE) as key:
-            winreg.SetValueEx(key, CARDNOTES_PROG_ID, 0, winreg.REG_NONE, b'')
-
+        # 先写 ProgID 和命令，最后再改扩展名默认值：
+        # 避免用户恰好在注册过程中双击，拿到一个还没有 command 的 ProgID
         _set_default(root, _CARDNOTES_PROG_ID_KEY, CARDNOTES_TYPE_NAME)
         _set_default(root, _CARDNOTES_PROG_ID_KEY + r'\DefaultIcon', icon)
         _set_default(root, _CARDNOTES_PROG_ID_KEY + r'\shell\open',
                      '打开便签卡片')
         _set_default(root, _CARDNOTES_PROG_ID_KEY + r'\shell\open\command', command)
+
+        with winreg.CreateKeyEx(root, _CARDNOTES_OPEN_WITH_KEY,
+                                0, winreg.KEY_WRITE) as key:
+            winreg.SetValueEx(key, CARDNOTES_PROG_ID, 0, winreg.REG_NONE, b'')
+
+        # 默认值指向稳定 ProgID，双击直接走本应用
+        _set_default(root, _CARDNOTES_KEY, CARDNOTES_PROG_ID)
 
         _notify_shell()
         logger.info(f"已注册 .cardnotes 默认关联: {command}")
@@ -298,11 +301,19 @@ def get_cardnotes_association_status() -> Dict[str, Any]:
         current_default = ''
         with suppress(OSError):
             current_default = _read_default(root, _CARDNOTES_KEY)
+        current_command = ''
+        with suppress(OSError):
+            current_command = _read_default(
+                root, _CARDNOTES_PROG_ID_KEY + r'\shell\open\command')
+        current_icon = ''
+        with suppress(OSError):
+            current_icon = _read_default(
+                root, _CARDNOTES_PROG_ID_KEY + r'\DefaultIcon')
         registered = (
             current_default == CARDNOTES_PROG_ID
             and _has_value(root, _CARDNOTES_OPEN_WITH_KEY, CARDNOTES_PROG_ID)
-            and _read_default(root, _CARDNOTES_PROG_ID_KEY + r'\shell\open\command')
-            == command
+            and current_command == command
+            and bool(current_icon)
         )
         return {'success': True, 'registered': registered, 'command': command}
     except OSError as e:

@@ -5,6 +5,7 @@
 (function() {
     var CARD_COLORS = ['', '#e74c3c', '#f39c12', '#2ecc71', '#3498db', '#9b59b6'];
     var SAVE_DELAY = 800;
+    var SAVE_TIMEOUT = 15000;
 
     var cardPath = '';
     var note = {};
@@ -18,7 +19,7 @@
     var dirty = false;
     var lastSaved = '';
     var saveTimer = null;
-    var savingPromise = null;
+    var saveChain = Promise.resolve();
 
     var contentArea = document.getElementById('contentArea');
     var editArea = document.getElementById('editArea');
@@ -47,12 +48,24 @@
         return isEditing ? editArea.value : (note.content || '');
     }
 
-    function snapshot() {
-        return JSON.stringify({
+    function notePayload() {
+        return {
             id: note.id || '', title: note.title || '',
             content: currentContent(), color: note.color || '',
             group: note.group || '', created_at: note.created_at || ''
+        };
+    }
+
+    function snapshotOf(payload) {
+        return JSON.stringify({
+            id: payload.id || '', title: payload.title || '',
+            content: payload.content || '', color: payload.color || '',
+            group: payload.group || '', created_at: payload.created_at || ''
         });
+    }
+
+    function snapshot() {
+        return snapshotOf(notePayload());
     }
 
     function applyFontStyle() {
@@ -145,48 +158,101 @@
         saveTimer = setTimeout(function() { persist(false); }, SAVE_DELAY);
     }
 
-    async function persist(force) {
+    // 所有保存串行执行：防抖保存、关闭前 flush、置顶写回不会互相抢状态
+    function persist(force) {
         clearTimeout(saveTimer);
         saveTimer = null;
-        if (!editable || !cardPath) return true;
+        saveChain = saveChain
+            .then(function() { return doPersist(force); },
+                  function() { return doPersist(force); })
+            .catch(function(e) {
+                dirty = true;
+                setStatus('保存失败');
+                cardToast('保存失败：' + describeError(e)
+                    + '。窗口已保留，可点右上角“另存为”。');
+                return false;
+            });
+        return saveChain;
+    }
+
+    function describeError(err) {
+        if (!err) return '未知错误';
+        if (typeof err === 'string') return err;
+        return err.message || String(err);
+    }
+
+    async function doPersist(force) {
+        if (!cardPath) {
+            setStatus('保存失败');
+            cardToast('没有可保存的文件路径，窗口已保留。');
+            return false;
+        }
+        if (!editable) {
+            setStatus('只读');
+            return true;
+        }
         var snap = snapshot();
         if (!force && snap === lastSaved) {
             dirty = false;
             setStatus('已保存');
             return true;
         }
-        if (savingPromise) {
-            try { await savingPromise; } catch (e) {}
-            if (!force && snapshot() === lastSaved) return true;
-        }
+
         setStatus('保存中…');
-        var payload = {
-            id: note.id || '', title: note.title || '',
-            content: currentContent(), color: note.color || '',
-            group: note.group || '', created_at: note.created_at || ''
-        };
-        savingPromise = api().save_cardnote(cardPath, payload, style, winState);
+        var payload = notePayload();
         var result = null;
+        var timeoutId = null;
         try {
-            result = await savingPromise;
+            var bridge = api();
+            if (!bridge || typeof bridge.save_cardnote !== 'function') {
+                throw new Error('保存服务未就绪');
+            }
+            var call = bridge.save_cardnote(cardPath, payload, style, winState);
+            var timeout = new Promise(function(resolve) {
+                timeoutId = setTimeout(function() {
+                    resolve({ success: false, error: '保存超时' });
+                }, SAVE_TIMEOUT);
+            });
+            result = await Promise.race([call, timeout]);
         } catch (e) {
-            result = { success: false, error: String(e) };
+            result = { success: false, error: describeError(e) };
         } finally {
-            savingPromise = null;
+            clearTimeout(timeoutId);
         }
+
         if (result && result.success) {
             note.content = payload.content;
-            lastSaved = JSON.stringify({
-                id: payload.id, title: payload.title, content: payload.content,
-                color: payload.color, group: payload.group, created_at: payload.created_at
-            });
+            lastSaved = snapshotOf(payload);
             dirty = snapshot() !== lastSaved;
-            setStatus(dirty ? '未保存' : '已保存');
-            if (dirty) scheduleSave();
+            if (dirty) {
+                setStatus('未保存');
+                scheduleSave();
+            } else {
+                setStatus('已保存');
+            }
             return true;
         }
+
+        if (result && result.readonly) {
+            editable = false;
+            mode = 'readonly';
+            reason = 'readonly';
+            isEditing = false;
+            editArea.style.display = 'none';
+            contentArea.style.display = '';
+            document.getElementById('editBtn').style.display = 'none';
+            document.getElementById('saveBtn').style.display = 'none';
+            noticeEl.style.display = '';
+            noticeEl.textContent = result.error || '文件只读，不会覆盖原文件';
+            setStatus('只读');
+            cardToast('文件只读，未保存。可点右上角“另存为”。');
+            return false;
+        }
+
+        dirty = true;
         setStatus('保存失败');
-        cardToast((result && result.error) ? ('保存失败：' + result.error) : '保存失败，可点右上角另存为');
+        var message = (result && result.error) ? ('保存失败：' + result.error) : '保存失败';
+        cardToast(message + '。窗口已保留，可点右上角“另存为”。');
         return false;
     }
 
@@ -220,7 +286,6 @@
         document.getElementById('editBtn').style.display = '';
         document.getElementById('saveBtn').style.display = 'none';
         renderCurrent();
-        scheduleSave();
         await persist(true);
     }
 
@@ -387,7 +452,7 @@
         document.getElementById('closeBtn').addEventListener('click', async function() {
             var ok = await persist(true);
             if (!ok) {
-                cardToast('保存失败，窗口已保留，可另存为');
+                cardToast('窗口已保留，可重试保存或点右上角“另存为”。');
                 return;
             }
             try { api().close_cardnote_window(cardPath); } catch (e) {}

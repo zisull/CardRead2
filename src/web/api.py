@@ -65,7 +65,7 @@ class Api(BooksMixin, NotesMixin, CardNotesMixin, ReaderMixin, ReadingAssistMixi
     - QuickOpenMixin:   命令行/右键快速打开、.md 关联注册
     """
 
-    def __init__(self, card_only: bool = False):
+    def __init__(self):
         self._window = None
         self._reader_windows: Dict[str, Any] = {}
 
@@ -104,17 +104,6 @@ class Api(BooksMixin, NotesMixin, CardNotesMixin, ReaderMixin, ReadingAssistMixi
 
         self._init_notes()
         self._init_card_notes()
-
-        if card_only:
-            # 双击 .cardnotes 的轻量进程：不扫书库、不建主窗、不启动托盘/热键/更新
-            self._tray = None
-            self._quitting = False
-            self._boss_hidden = False
-            self._edge_dock = None
-            settings = self._data_store.get_all_settings()
-            self._theme_manager.current_theme = settings.get('current_theme', '深渊')
-            logger.info("便签卡片模式启动（跳过书架扫描与托盘）")
-            return
 
         self._init_update()
         # 朗读音频不常驻：启动清掉上次运行留下的临时文件

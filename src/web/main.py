@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 
 # 桌面右键/快捷方式可能直接以脚本路径启动（不经过 -m），此时把工作区根目录
 # 放入 sys.path，保证后续 `from src...` 导入与 `-m src.web.main` 一致。
@@ -276,19 +277,48 @@ def _cleanup_temp_files():
         logger.warning(f"清理临时文件时出错: {e}")
 
 
-def _forward_quick_open(paths, timeout: float = 3.0) -> bool:
-    """把打开请求交给已运行实例；超时或连接失败返回 False"""
+def _forward_quick_open(paths, show_main: bool = False,
+                        timeout: float = 2.0, attempts: int = 4) -> bool:
+    """把打开请求交给已运行实例；启动中的实例可能还没就绪，短暂重试"""
     if sys.platform != 'win32':
         return False
-    outcome = {'ok': False}
+    for attempt in range(max(1, attempts)):
+        outcome = {'ok': False}
 
-    def _send():
-        outcome['ok'] = send_open_request(paths)
+        def _send():
+            outcome['ok'] = send_open_request(paths, show_main=show_main)
 
-    worker = threading.Thread(target=_send, name='quick-open-forward', daemon=True)
-    worker.start()
-    worker.join(timeout)
-    return bool(outcome.get('ok'))
+        worker = threading.Thread(target=_send, name='quick-open-forward', daemon=True)
+        worker.start()
+        worker.join(timeout)
+        if outcome.get('ok'):
+            return True
+        if attempt < attempts - 1:
+            time.sleep(0.4)
+    return False
+
+
+def _notify_forward_failed() -> None:
+    """已有实例但请求无法送达时给出可见提示，避免用户以为文件没打开"""
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(
+            None,
+            '紫苏阅读器已在运行，但打开请求没有送达。\n'
+            '请稍后重试；如果仍然无效，请从托盘菜单退出后重新打开。',
+            APP_DISPLAY_NAME, 0x30)
+    except Exception:
+        pass
+
+
+def should_start_hidden(quick_open_paths, card_paths, tray_active: bool) -> bool:
+    """仅在“只打开卡片且托盘可用”时隐藏主窗，退出仍走托盘菜单。
+
+    托盘不可用时隐藏主窗会让用户失去恢复入口，此时宁可显示主窗。
+    """
+    return bool(card_paths) and not quick_open_paths and bool(tray_active)
 
 
 def _run_app(quick_open_paths, card_paths, owns_lock: bool) -> None:
@@ -300,39 +330,7 @@ def _run_app(quick_open_paths, card_paths, owns_lock: bool) -> None:
     _mode = 'Nuitka' if _is_nuitka else ('PyInstaller' if _is_pyinstaller else '源码')
     logger.info(f"启动 | v{APP_VERSION} | {_mode}")
 
-    # 只双击了 .cardnotes：轻量模式，不建书架、不扫书库、不显示托盘
-    card_only = bool(card_paths) and not quick_open_paths
-    api = Api(card_only=card_only)
-
-    if card_only:
-        pipe_server = QuickOpenServer(
-            api.handle_quick_open_paths,
-            card_callback=api.open_cardnotes_paths,
-        )
-        pipe_server.start()
-
-        # 必须在 webview.start 之前建窗：没有主书架窗时，事件循环需要一个初始窗
-        try:
-            result = api.open_cardnotes_paths(card_paths)
-            logger.info(f"启动卡片文件已处理: {result}")
-        except Exception as e:
-            logger.error(f"打开卡片文件失败: {e}")
-
-        try:
-            webview.start(debug=False)
-        except Exception as e:
-            logger.error(f"webview启动失败: {e}")
-            raise
-        finally:
-            pipe_server.stop()
-            api.close_all_cardnote_windows()
-            api.close_all_note_windows()
-            api._save_immediate()
-            if hasattr(api, '_search_index') and api._search_index:
-                api._search_index.close()
-            if owns_lock:
-                _release_lock()
-        return
+    api = Api()
 
     layout = api.get_home_layout()
     html_path = get_html_path(layout)
@@ -344,6 +342,8 @@ def _run_app(quick_open_paths, card_paths, owns_lock: bool) -> None:
     # 上次调整过的窗口尺寸沿用，避免每次启动都回到 1200×800
     win_size = api.get_saved_main_window_size()
     geom = api.get_saved_main_window_geometry()
+    start_hidden = should_start_hidden(
+        quick_open_paths, card_paths, getattr(api, '_tray', None) is not None)
     create_kwargs = dict(
         title=f'{APP_DISPLAY_NAME} v{APP_VERSION}',
         url=html_path,
@@ -356,6 +356,7 @@ def _run_app(quick_open_paths, card_paths, owns_lock: bool) -> None:
         frameless=True,
         easy_drag=False,
         background_color='#0c0c14',
+        hidden=start_hidden,
     )
     if geom.get('x') is not None and geom.get('y') is not None:
         create_kwargs['x'] = geom['x']
@@ -370,10 +371,11 @@ def _run_app(quick_open_paths, card_paths, owns_lock: bool) -> None:
 
     api.start_update_watchdog()
 
-    # 常驻管道：后启动的进程把文件路径转发到这里，由本实例导入/打开
+    # 常驻管道：后启动的进程把文件路径/显示主窗请求转发到这里
     pipe_server = QuickOpenServer(
         api.handle_quick_open_paths,
         card_callback=api.open_cardnotes_paths,
+        show_callback=api.show_bookshelf,
     )
     pipe_server.start()
 
@@ -382,11 +384,18 @@ def _run_app(quick_open_paths, card_paths, owns_lock: bool) -> None:
             if quick_open_paths:
                 result = api.handle_quick_open_paths(quick_open_paths)
                 logger.info(f"启动文件已处理: {result}")
+            cards_opened = False
             if card_paths:
                 result = api.open_cardnotes_paths(card_paths)
+                cards_opened = bool(result.get('success'))
                 logger.info(f"启动卡片文件已处理: {result}")
+            # 卡片全部打不开时不能让主窗一直藏着，否则用户看不到任何反馈
+            if start_hidden and not cards_opened and not api.has_cardnote_windows():
+                api.show_bookshelf()
         except Exception as e:
             logger.error(f"启动文件打开失败: {e}")
+            if start_hidden:
+                api.show_bookshelf()
 
     try:
         if quick_open_paths or card_paths:
@@ -423,18 +432,22 @@ def main():
 
     owns_lock = _check_single_instance()
     if not owns_lock:
-        if launch_paths and _forward_quick_open(launch_paths):
-            logger.info("已把打开请求转交给现有实例")
+        if launch_paths:
+            if _forward_quick_open(launch_paths):
+                logger.info("已把打开请求转交给现有实例")
+                return
+            logger.error("已有实例运行但转发打开请求失败，已放弃启动第二个实例")
+            _notify_forward_failed()
             return
-        if not launch_paths:
-            logger.warning("检测到已有实例运行，退出")
+        # 无文件启动：让现有实例把主窗口显示出来（托盘/卡片模式下尤其需要）
+        if _forward_quick_open([], show_main=True):
+            logger.info("已请求现有实例显示主窗口")
             return
-        # 转发失败不能丢请求：降级为独立实例自行打开（共享配置目录的风险可接受）
-        logger.warning("快速打开转发失败，作为独立实例打开文件")
+        logger.warning("检测到已有实例运行，退出")
+        return
 
-    if owns_lock:
-        # 注册清理函数，确保进程退出时释放文件锁
-        atexit.register(_release_file_lock)
+    # 注册清理函数，确保进程退出时释放文件锁
+    atexit.register(_release_file_lock)
     _run_app(quick_open_paths, card_paths, owns_lock)
 
 

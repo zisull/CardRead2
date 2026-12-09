@@ -102,6 +102,24 @@ def test_pipe_roundtrip(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows 命名管道')
+def test_pipe_show_main_without_paths():
+    address = r'\\.\pipe\cardread2_show_' + uuid.uuid4().hex
+    shown = threading.Event()
+    server = QuickOpenServer(lambda paths: None, address=address,
+                             show_callback=shown.set)
+    assert server.start()
+    try:
+        assert send_open_request([], address=address, show_main=True) is True
+        assert shown.wait(5), '显示主窗请求未被接收'
+    finally:
+        server.stop()
+
+
+def test_send_empty_paths_without_show_returns_false():
+    assert send_open_request([]) is False
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows 命名管道')
 def test_pipe_cross_process(tmp_path):
     """两个独立进程也必须能握手：默认随机 authkey 会导致转发永远失败"""
     md = tmp_path / '跨进程.md'

@@ -84,9 +84,13 @@ def book_name_for_path(path: str) -> str:
     return _INVALID_BOOK_NAME_RE.sub('_', stem).strip('. ')
 
 
-def send_open_request(paths: List[str], address: Optional[str] = None) -> bool:
-    """把打开请求发给已运行实例；连接失败返回 False，由调用方降级处理"""
-    if sys.platform != 'win32' or not paths:
+def send_open_request(paths: List[str], address: Optional[str] = None,
+                      show_main: bool = False) -> bool:
+    """把打开请求发给已运行实例；连接失败返回 False，由调用方处理。
+
+    无文件启动时用 show_main=True 让现有实例显示主窗口（进程常驻托盘时尤其需要）。
+    """
+    if sys.platform != 'win32' or (not paths and not show_main):
         return False
     try:
         from multiprocessing.connection import Client
@@ -94,8 +98,11 @@ def send_open_request(paths: List[str], address: Optional[str] = None) -> bool:
         conn = Client(address or pipe_address(), family='AF_PIPE',
                       authkey=PIPE_AUTHKEY)
         try:
-            payload = json.dumps({'paths': list(paths)}, ensure_ascii=False)
-            conn.send_bytes(payload.encode('utf-8'))
+            payload = {'paths': list(paths or [])}
+            if show_main:
+                payload['show_main'] = True
+            conn.send_bytes(
+                json.dumps(payload, ensure_ascii=False).encode('utf-8'))
         finally:
             conn.close()
         return True
@@ -108,14 +115,17 @@ class QuickOpenServer:
     """命名管道监听线程
 
     callback(paths) 处理书籍文件，card_callback(paths) 处理 .cardnotes 卡片；
-    两者都在独立线程里执行，导入大文件时不会阻塞后续请求的接收。
+    show_callback() 处理“无文件启动，显示主窗口”的请求。
+    回调都在独立线程里执行，导入大文件时不会阻塞后续请求的接收。
     """
 
     def __init__(self, callback: Callable[[List[str]], None],
                  address: Optional[str] = None,
-                 card_callback: Optional[Callable[[List[str]], None]] = None) -> None:
+                 card_callback: Optional[Callable[[List[str]], None]] = None,
+                 show_callback: Optional[Callable[[], None]] = None) -> None:
         self._callback = callback
         self._card_callback = card_callback
+        self._show_callback = show_callback
         self.address = address or pipe_address()
         self._listener = None
         self._thread: Optional[threading.Thread] = None
@@ -161,11 +171,15 @@ class QuickOpenServer:
             try:
                 payload = json.loads(raw.decode('utf-8'))
                 raw_paths = payload.get('paths') or []
+                show_main = bool(payload.get('show_main'))
                 books = parse_open_paths(raw_paths)
                 cards = parse_cardnotes_paths(raw_paths)
             except Exception as e:
                 logger.warning(f"快速打开请求格式无效: {e}")
                 continue
+            if show_main and self._show_callback is not None:
+                threading.Thread(
+                    target=self._invoke_show, daemon=True).start()
             if books:
                 threading.Thread(
                     target=self._invoke, args=(self._callback, books),
@@ -181,6 +195,12 @@ class QuickOpenServer:
             callback(paths)
         except Exception as e:
             logger.error(f"处理快速打开请求失败: {e}")
+
+    def _invoke_show(self) -> None:
+        try:
+            self._show_callback()
+        except Exception as e:
+            logger.error(f"显示主窗口请求失败: {e}")
 
     def stop(self) -> None:
         self._stopped.set()
