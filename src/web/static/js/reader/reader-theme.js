@@ -70,13 +70,16 @@
         }
 
         let _cachedAnchors = null;
+        let _cachedAnchorTops = null;
         let _cachedLineHeight = 0;
         let _sectionMarks = null;
 
         function invalidateCache() {
             _cachedAnchors = null;
+            _cachedAnchorTops = null;
             _cachedLineHeight = 0;
             _sectionMarks = null;
+            _chapterBounds = null;
             _tocPreviewsLoaded = false;
         }
 
@@ -85,6 +88,7 @@
                 const newAnchors = container.querySelectorAll('.ch-anchor');
                 newAnchors.forEach(a => _cachedAnchors.push(a));
             }
+            _cachedAnchorTops = null;
         }
 
         function getAnchors() {
@@ -92,6 +96,13 @@
                 _cachedAnchors = Array.from($el.content.querySelectorAll('.ch-anchor'));
             }
             return _cachedAnchors;
+        }
+
+        function getAnchorTops() {
+            if (!_cachedAnchorTops) {
+                _cachedAnchorTops = getAnchors().map(a => a.offsetTop);
+            }
+            return _cachedAnchorTops;
         }
 
         function getCachedLineHeight() {

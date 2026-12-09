@@ -121,13 +121,14 @@
             if (isPdfMode) { detectPdfPage(); return; }
             if (isPagedMode) { detectPagedPage(); return; }
             const anchors = getAnchors();
+            const tops = getAnchorTops();
             if (anchors.length === 0) return;
             const scrollTop = $el.readerContent.scrollTop + 80;
             let lo = 0, hi = anchors.length - 1;
             let detected = 0;
             while (lo <= hi) {
                 const mid = (lo + hi) >>> 1;
-                if (anchors[mid].offsetTop <= scrollTop) {
+                if (tops[mid] <= scrollTop) {
                     detected = parseInt(anchors[mid].dataset.chapter);
                     lo = mid + 1;
                 } else {
@@ -141,13 +142,13 @@
             }
         }
 
-        // ── 右下角进度 HUD ──
+        // ── 底部沉浸式状态条（标题 / 进度 / 跳转一体） ──
 
-        let _hudPinned = false;
         let _hudSeeking = false;
         let _hudLastPct = '';
         let _hudLastTitle = '';
         let _hudLastChapter = '';
+        let _hudLastFill = -1;
 
         function buildWordOffsets() {
             wordOffsets = [0];
@@ -224,12 +225,14 @@
         }
 
         function setupProgressHud() {
-            if (!$el.progressHud) return;
+            if (!$el.statusStrip) return;
             let resizeTimer = null;
             function refreshMarksSoon() {
                 clearTimeout(resizeTimer);
                 resizeTimer = setTimeout(function () {
                     _sectionMarks = null;
+                    _chapterBounds = null;
+                    _cachedAnchorTops = null;
                     updateProgress();
                 }, 120);
             }
@@ -237,26 +240,29 @@
             if (window.ResizeObserver && $el.content) {
                 new ResizeObserver(refreshMarksSoon).observe($el.content);
             }
-            document.addEventListener('click', function (e) {
-                if (!_hudPinned || !$el.progressHud) return;
-                if (!$el.progressHud.contains(e.target)) {
-                    _hudPinned = false;
-                    $el.progressHud.classList.remove('pinned');
-                }
-            });
         }
 
-        function toggleHudSlider(e) {
-            if (e) e.stopPropagation();
-            if (!$el.progressHud) return;
-            _hudPinned = !_hudPinned;
-            $el.progressHud.classList.toggle('pinned', _hudPinned);
+        function setSeekFill(pct) {
+            const rounded = Math.max(0, Math.min(100, Math.round(pct)));
+            if (rounded === _hudLastFill || !$el.hudSlider) return;
+            _hudLastFill = rounded;
+            $el.hudSlider.style.setProperty('--seek', rounded + '%');
+        }
+
+        function syncHudSlider(pct) {
+            if (!$el.hudSlider || _hudSeeking) return;
+            // 只在整数百分比变化时写 DOM：滚动时避免每帧触发样式计算
+            const rounded = Math.round(pct);
+            const value = String(Math.max(0, Math.min(1000, rounded * 10)));
+            if ($el.hudSlider.value !== value) $el.hudSlider.value = value;
+            setSeekFill(rounded);
         }
 
         function previewHudSeek(value) {
             _hudSeeking = true;
             const pct = Math.max(0, Math.min(100, Number(value) / 10));
             if ($el.progressInfo) $el.progressInfo.textContent = Math.round(pct) + '%';
+            setSeekFill(pct);
         }
 
         function commitHudSeek(value) {
@@ -314,7 +320,7 @@
         }
 
         function updateHud(ratio) {
-            if (!$el.progressHud) return;
+            if (!$el.hudTitle) return;
             if (isPdfMode) { updatePdfHud(ratio); return; }
             if (isPagedMode) { updatePagedHud(ratio); return; }
             const pct = getGlobalPercent(ratio);
@@ -344,10 +350,7 @@
                 $el.hudChapter.textContent = chapterText;
                 _hudLastChapter = chapterText;
             }
-            if ($el.hudSlider && !_hudSeeking) {
-                const value = String(Math.round(pct * 10));
-                if ($el.hudSlider.value !== value) $el.hudSlider.value = value;
-            }
+            syncHudSlider(pct);
             if (anchor !== currentSectionAnchor) {
                 currentSectionAnchor = anchor;
                 updateTocActive();

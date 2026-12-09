@@ -111,6 +111,21 @@ def test_index_is_plain_fallback():
     assert '前端资源缺失' in html
 
 
+def test_reader_bottom_status_bar_structure():
+    """阅读进度必须是底栏内的常驻状态条，不能再出现悬浮卡片"""
+    html = _read(os.path.join(STATIC_DIR, 'reader.html'))
+    assert 'progress-hud' not in html
+    assert 'id="bottomBar"' in html
+    assert 'id="statusStrip"' in html
+    assert 'onclick="toggleToc()"' in html
+    assert 'id="hudSlider"' in html
+
+    css = _read(os.path.join(STATIC_DIR, 'css', 'pages', 'reader.css'))
+    assert '.bottom-bar' in css
+    assert '@media (max-width: 459px)' in css
+    assert '@media (max-width: 359px)' in css
+
+
 def test_no_legacy_common_js():
     assert not os.path.isfile(os.path.join(STATIC_DIR, 'js', 'common.js'))
     for path in _html_files():

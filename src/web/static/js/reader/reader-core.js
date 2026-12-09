@@ -8,6 +8,8 @@
         let chapterWords = [];
         let totalWords = 0;
         let wordOffsets = [];
+        // 当前章节的上下边界缓存，避免滚动时每帧读取 offsetTop 触发布局计算
+        let _chapterBounds = null;
         let currentSectionAnchor = null;
         // PDF 连续页面模式：不把页面重排成文本，按需渲染成图片
         let isPdfMode = false;
@@ -64,8 +66,7 @@
             readerContent: null,
             bookTitle: null,
             progressInfo: null,
-            chapterInfo: null,
-            progressHud: null,
+            statusStrip: null,
             hudTitle: null,
             hudChapter: null,
             hudSlider: null,
@@ -83,8 +84,7 @@
             $el.readerContent = document.getElementById('readerContent');
             $el.bookTitle = document.getElementById('bookTitle');
             $el.progressInfo = document.getElementById('progressInfo');
-            $el.chapterInfo = document.getElementById('chapterInfo');
-            $el.progressHud = document.getElementById('progressHud');
+            $el.statusStrip = document.getElementById('statusStrip');
             $el.hudTitle = document.getElementById('hudTitle');
             $el.hudChapter = document.getElementById('hudChapter');
             $el.hudSlider = document.getElementById('hudSlider');

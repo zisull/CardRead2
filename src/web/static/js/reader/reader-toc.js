@@ -103,18 +103,7 @@
         }
 
         function updateChapterInfo() {
-            const el = $el.chapterInfo;
-            if (isPdfMode) {
-                el.textContent = pdfTitleForPage(pdfCurrentPage) || ('第 ' + (pdfCurrentPage + 1) + ' 页');
-                return;
-            }
-            if (isPagedMode) {
-                el.textContent = pagedTitleForPage(pagedCurrentPage);
-                return;
-            }
-            const title = chapters[currentChapter] ? chapters[currentChapter].title : '';
-            const text = title || ('第' + (currentChapter + 1) + '章');
-            el.textContent = text;
+            // 标题、百分比与章号/页数统一由底部状态条 updateHud 维护
         }
         function updateTime() {
             $el.timeInfo.textContent = new Date().toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit'});
@@ -127,12 +116,15 @@
             }
             const ratio = getChapterRatio();
             updateHud(ratio);
-            if (bookName) {
-                const chapterForSave = isPdfMode ? pdfCurrentPage
-                    : (isPagedMode ? pagedCurrentPage : currentChapter);
-                clearTimeout(_progressSaveTimer);
+            if (bookName && !_progressSaveTimer) {
+                // 节流而非防抖：持续滚动时每 500ms 落一次盘，避免每帧重建定时器
                 _progressSaveTimer = setTimeout(() => {
-                    api().update_reading_progress(bookName, chapterForSave, Math.round(ratio * 100000)).catch(() => {});
+                    _progressSaveTimer = null;
+                    const chapterForSave = isPdfMode ? pdfCurrentPage
+                        : (isPagedMode ? pagedCurrentPage : currentChapter);
+                    api().update_reading_progress(
+                        bookName, chapterForSave,
+                        Math.round(getChapterRatio() * 100000)).catch(() => {});
                 }, 500);
             }
         }

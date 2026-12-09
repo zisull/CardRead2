@@ -68,13 +68,17 @@
         function getChapterRatio() {
             if (isPdfMode) return pdfPageRatio;
             if (isPagedMode) return pagedPageRatio;
-            const anchor = document.getElementById('ch-' + currentChapter);
-            if (!anchor) return 0;
             const c = $el.readerContent;
-            const nextAnchor = document.getElementById('ch-' + (currentChapter + 1));
-            const chapterBottom = nextAnchor ? nextAnchor.offsetTop : c.scrollHeight;
-            const chapterHeight = chapterBottom - anchor.offsetTop;
-            const scrollInChapter = Math.max(0, c.scrollTop - anchor.offsetTop);
+            if (!_chapterBounds || _chapterBounds.chapter !== currentChapter) {
+                const anchor = document.getElementById('ch-' + currentChapter);
+                if (!anchor) return 0;
+                const nextAnchor = document.getElementById('ch-' + (currentChapter + 1));
+                const top = anchor.offsetTop;
+                const bottom = nextAnchor ? nextAnchor.offsetTop : c.scrollHeight;
+                _chapterBounds = { chapter: currentChapter, top: top, bottom: bottom };
+            }
+            const chapterHeight = _chapterBounds.bottom - _chapterBounds.top;
+            const scrollInChapter = Math.max(0, c.scrollTop - _chapterBounds.top);
             return chapterHeight > 0 ? Math.min(1, scrollInChapter / chapterHeight) : 0;
         }
 
@@ -146,6 +150,7 @@
                         appendAnchorsFrom(wrapper);
                         ft.appendChild(wrapper);
                     }
+                    invalidateCache();
                     loadedEnd = r.end;
                     forceOpenDetails();
                     applyReaderSettings();
@@ -175,6 +180,7 @@
                         appendAnchorsFrom(wrapper);
                         ft.prepend(wrapper);
                     }
+                    invalidateCache();
                     loadedStart = r.start;
                     forceOpenDetails();
                     applyReaderSettings();

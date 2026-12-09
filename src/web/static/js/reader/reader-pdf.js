@@ -331,7 +331,7 @@
         }
 
         function updatePdfHud(ratio) {
-            if (!$el.progressHud) return;
+            if (!$el.hudTitle) return;
             const pct = pdfPageCount > 0
                 ? Math.max(0, Math.min(100, (pdfCurrentPage + ratio) / pdfPageCount * 100))
                 : 0;
@@ -352,10 +352,7 @@
                 $el.hudChapter.textContent = pageText;
                 _hudLastChapter = pageText;
             }
-            if ($el.hudSlider && !_hudSeeking) {
-                const value = String(Math.round(pct * 10));
-                if ($el.hudSlider.value !== value) $el.hudSlider.value = value;
-            }
+            syncHudSlider(pct);
             updatePdfTocActive();
         }
 
