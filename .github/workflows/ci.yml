@@ -29,12 +29,14 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      # 测试只覆盖 src/core、src/parsers、src/utils，不加载 GUI 后端（pywebview/pythonnet）
+      # 测试不加载 GUI 后端，但 card_notes 用例要导入 src.web.main，
+      # 而 main 顶层 `import webview`；DOCX/RTF/CBZ 用例还依赖
+      # mammoth / striprtf / imagesize，缺一个就会在 CI 里直接失败
       - name: Install dependencies
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install pytest confull chardet loguru ebooklib beautifulsoup4 lxml mobi mistune pypinyin
+          pip install pytest confull chardet loguru ebooklib beautifulsoup4 lxml mobi mistune pypinyin pywebview mammoth striprtf imagesize
 
       - name: Run tests
         shell: bash
