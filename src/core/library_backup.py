@@ -443,13 +443,16 @@ class LibraryBackup:
 
         conn = self._connect()
         conn.isolation_level = None
+        # 事务内新建的封面文件；回滚时一并删除，避免留下无引用的孤儿文件
+        created_covers: List[str] = []
         try:
             # 封面文件先落盘，再进短写事务；大包/慢盘时不会长时间持有写锁
             existing_books = {
                 row['name']: dict(row)
                 for row in conn.execute('SELECT * FROM books').fetchall()
             }
-            cover_plan = self._prepare_cover_files(entries, existing_books, covers)
+            cover_plan = self._prepare_cover_files(
+                entries, existing_books, covers, created_covers)
             conn.execute('BEGIN IMMEDIATE')
             existing_books = {
                 row['name']: dict(row)
@@ -495,6 +498,12 @@ class LibraryBackup:
                 conn.execute('ROLLBACK')
             except sqlite3.Error:
                 pass
+            for path in set(created_covers):
+                try:
+                    if os.path.isfile(path):
+                        os.remove(path)
+                except OSError:
+                    pass
             raise
         finally:
             conn.close()
@@ -721,11 +730,13 @@ class LibraryBackup:
             stats['progress_restored'] += 1
 
     def _prepare_cover_files(self, entries: Any, existing_books: Dict[str, Dict[str, Any]],
-                             covers: Dict[str, bytes]) -> Dict[str, str]:
+                             covers: Dict[str, bytes],
+                             created: Optional[List[str]] = None) -> Dict[str, str]:
         """在写事务外把需要恢复的封面落盘，返回 {书名: 目标路径}
 
         文件 I/O 可能很慢，放在 BEGIN IMMEDIATE 之后会长时间占住写锁，
-        导致阅读进度等并发写入等待超时。
+        导致阅读进度等并发写入等待超时。新落盘的文件记进 created，
+        供调用方在事务回滚时清理。
         """
         plan: Dict[str, str] = {}
         for entry in entries:
@@ -745,6 +756,8 @@ class LibraryBackup:
                 if not os.path.isfile(destination):
                     with open(destination, 'wb') as f:
                         f.write(data)
+                    if created is not None:
+                        created.append(destination)
                 plan[name] = destination
             except OSError as e:
                 logger.warning(f"恢复封面失败 {name}: {e}")

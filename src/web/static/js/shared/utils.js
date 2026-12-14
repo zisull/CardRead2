@@ -3,20 +3,26 @@ function api() {
 }
 window.api = api;
 
+// 3 位短格式展开成 6 位，避免 parseInt 取到单字符或空串得到 NaN
+function normalizeHex(hex) {
+    let h = String(hex == null ? '' : hex).replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return h;
+}
 function isDarkColor(hex) {
     if (!hex || hex.charAt(0) !== '#') return true;
-    const h = hex.replace('#', '');
+    const h = normalizeHex(hex);
     return (parseInt(h.substring(0,2),16)*299+parseInt(h.substring(2,4),16)*587+parseInt(h.substring(4,6),16)*114)/1000 < 160;
 }
 function lightenColor(hex, f) {
-    const h = hex.replace('#', '');
+    const h = normalizeHex(hex);
     const r = Math.min(255, parseInt(h.substring(0,2),16)+Math.round((255-parseInt(h.substring(0,2),16))*f));
     const g = Math.min(255, parseInt(h.substring(2,4),16)+Math.round((255-parseInt(h.substring(2,4),16))*f));
     const b = Math.min(255, parseInt(h.substring(4,6),16)+Math.round((255-parseInt(h.substring(4,6),16))*f));
     return '#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
 }
 function darkenColor(hex, f) {
-    const h = hex.replace('#', '');
+    const h = normalizeHex(hex);
     const r = Math.max(0, Math.round(parseInt(h.substring(0,2),16)*(1-f)));
     const g = Math.max(0, Math.round(parseInt(h.substring(2,4),16)*(1-f)));
     const b = Math.max(0, Math.round(parseInt(h.substring(4,6),16)*(1-f)));
@@ -54,7 +60,7 @@ function showToast(msg) {
     }
 }
 function mixHex(hex1, hex2, ratio) {
-    const h1 = hex1.replace('#', ''), h2 = hex2.replace('#', '');
+    const h1 = normalizeHex(hex1), h2 = normalizeHex(hex2);
     const r = Math.round(parseInt(h1.substring(0,2),16)*(1-ratio)+parseInt(h2.substring(0,2),16)*ratio);
     const g = Math.round(parseInt(h1.substring(2,4),16)*(1-ratio)+parseInt(h2.substring(2,4),16)*ratio);
     const b = Math.round(parseInt(h1.substring(4,6),16)*(1-ratio)+parseInt(h2.substring(4,6),16)*ratio);
@@ -77,7 +83,7 @@ window.escapeHtml = escapeHtml;
 window.escapeAttr = escapeAttr;
 
 function hexToHsl(hex) {
-    const h = hex.replace('#', '');
+    const h = normalizeHex(hex);
     const r = parseInt(h.substring(0,2),16)/255;
     const g = parseInt(h.substring(2,4),16)/255;
     const b = parseInt(h.substring(4,6),16)/255;
@@ -141,9 +147,10 @@ function applyThemeVars(theme) {
     r.setProperty('--secondary', secondary);
     r.setProperty('--font-color', font_color);
 
-    const accentR = parseInt(accent.slice(1,3),16);
-    const accentG = parseInt(accent.slice(3,5),16);
-    const accentB = parseInt(accent.slice(5,7),16);
+    const accentHex = normalizeHex(accent);
+    const accentR = parseInt(accentHex.slice(0,2),16);
+    const accentG = parseInt(accentHex.slice(2,4),16);
+    const accentB = parseInt(accentHex.slice(4,6),16);
     r.setProperty('--accent-rgb', accentR+','+accentG+','+accentB);
     r.setProperty('--glow', 'rgba(' + accentR + ',' + accentG + ',' + accentB + ',0.06)');
     r.setProperty('--highlight-bg', theme.highlight || 'rgba('+accentR+','+accentG+','+accentB+',0.12)');

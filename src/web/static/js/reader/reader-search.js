@@ -250,6 +250,10 @@
         // 暴露给后端 goto_bookmark 调用（后端不再拼接 JS，逻辑留在前端维护）
         window.gotoBookmark = function(chapter, position) {
             setTimeout(function() {
+                if (isPdfMode) {
+                    pdfGotoPage(chapter, Math.max(0, Math.min(1, (position || 0) / 100000)));
+                    return;
+                }
                 if (isPagedMode) {
                     pagedGotoPage(chapter, Math.max(0, Math.min(1, (position || 0) / 100000)));
                     return;

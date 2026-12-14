@@ -33,15 +33,23 @@ class DbStore(LibraryStoreMixin):
         self.db_path = db_path
         self._lock = threading.RLock()
         self._local = threading.local()
+        # 各线程连接一并登记，close() 时统一关闭；否则其它线程的连接
+        # 永远不会释放，切换数据库文件时旧文件也会一直被占用
+        self._connections: List[sqlite3.Connection] = []
         self._init_db()
 
     def _get_conn(self) -> sqlite3.Connection:
         """获取当前线程的数据库连接"""
         if not hasattr(self._local, 'conn') or self._local.conn is None:
-            self._local.conn = sqlite3.connect(self.db_path, timeout=10)
-            self._local.conn.row_factory = sqlite3.Row
-            self._local.conn.execute("PRAGMA journal_mode=WAL")
-            self._local.conn.execute("PRAGMA synchronous=NORMAL")
+            # check_same_thread=False 只为让 close() 能跨线程关闭连接，
+            # 每个线程仍独占自己的连接，读写都在 self._lock 内进行
+            conn = sqlite3.connect(self.db_path, timeout=10, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            self._local.conn = conn
+            with self._lock:
+                self._connections.append(conn)
         return self._local.conn
 
     def _init_db(self) -> None:
@@ -167,15 +175,28 @@ class DbStore(LibraryStoreMixin):
             logger.info(f"数据库迁移: books 新增字段 {name}")
 
     def close(self) -> None:
-        """关闭当前线程的数据库连接"""
+        """关闭所有线程的数据库连接（当前线程先做一次 checkpoint）"""
         with self._lock:
-            if hasattr(self._local, 'conn') and self._local.conn:
+            current = getattr(self._local, 'conn', None)
+            if current is not None:
                 try:
-                    self._local.conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+                    current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
                 except Exception:
                     pass
-                self._local.conn.close()
+            for conn in self._connections:
+                if conn is current:
+                    continue
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            if current is not None:
+                try:
+                    current.close()
+                except Exception:
+                    pass
                 self._local.conn = None
+            self._connections.clear()
 
     # ==================== 书籍操作 ====================
 

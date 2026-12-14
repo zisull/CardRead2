@@ -166,6 +166,13 @@
         async function jumpToBookmark(chapter, ratio) {
             saveLastReadPos();
             toggleBookmarks();
+            // 分页格式没有章节锚点，按页码 + 页内比例直接跳转
+            if (isPdfMode || isPagedMode) {
+                const pageRatio = Math.max(0, Math.min(1, (ratio || 0) / 100000));
+                if (isPdfMode) pdfGotoPage(chapter, pageRatio);
+                else pagedGotoPage(chapter, pageRatio);
+                return;
+            }
             await scrollToChapter(chapter);
             const anchor = document.getElementById('ch-' + chapter);
             if (anchor) {
@@ -205,9 +212,11 @@
         async function addBookmark() {
             try {
                 const ratio = Math.round(getChapterRatio() * 100000);
-                const desc = isPagedMode
-                    ? pagedTitleForPage(currentChapter)
-                    : (chapters[currentChapter] ? chapters[currentChapter].title : '第' + (currentChapter + 1) + '章');
+                const desc = isPdfMode
+                    ? (pdfTitleForPage(currentChapter) || ('第 ' + (currentChapter + 1) + ' 页'))
+                    : (isPagedMode
+                        ? pagedTitleForPage(currentChapter)
+                        : (chapters[currentChapter] ? chapters[currentChapter].title : '第' + (currentChapter + 1) + '章'));
                 const r = await api().add_bookmark(bookName, currentChapter, ratio, desc);
                 showToast(r ? '已添加书签' : '添加失败');
                 if ($el.bmPanel.classList.contains('active')) {

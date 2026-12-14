@@ -166,7 +166,9 @@ class WebDAVClient:
         if status not in (200, 207):
             raise WebDAVError(f'读取云端备份信息失败（HTTP {status}）', status)
         text = body.decode('utf-8', 'replace')
-        etag = (self._match(text, 'etag') or '').strip().strip('"')
+        # 保留 ETag 两侧的引号：If-Match 必须使用带引号的 entity-tag，
+        # 剥掉引号会被服务端判为不匹配（412）
+        etag = (self._match(text, 'etag') or '').strip()
         modified = (self._match(text, 'modified') or '').strip()
         length = self._match(text, 'length') or '0'
         try:

@@ -64,9 +64,21 @@ class SyncMixin:
         except Exception:
             pass
 
+    def _dialog_window(self):
+        """取可用的窗口用于文件对话框；主窗已销毁时抛出可读错误"""
+        import webview
+        window = getattr(self, '_window', None)
+        if window is not None:
+            try:
+                if window in webview.windows:
+                    return window
+            except Exception:
+                pass
+        raise BackupError('主窗口不可用，请先打开书架后再试')
+
     def _select_save_path(self, filename: str) -> Optional[str]:
         import webview
-        result = self._window.create_file_dialog(
+        result = self._dialog_window().create_file_dialog(
             webview.FileDialog.SAVE,
             save_filename=filename,
             file_types=('书库备份包 (*.cdlb)', 'Zip 压缩包 (*.zip)'),
@@ -80,7 +92,7 @@ class SyncMixin:
 
     def _select_open_path(self) -> Optional[str]:
         import webview
-        result = self._window.create_file_dialog(
+        result = self._dialog_window().create_file_dialog(
             webview.FileDialog.OPEN,
             file_types=('书库备份包 (*.cdlb;*.zip)', '所有文件 (*.*)'),
         )

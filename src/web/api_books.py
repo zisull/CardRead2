@@ -312,7 +312,9 @@ class BooksMixin:
                         return {'success': True, 'cover': cover}
             self._cover_cache[book_name] = ''
             return {'success': False, 'cover': ''}
-        except (OSError, KeyError):
+        except (OSError, KeyError, zipfile.BadZipFile):
+            # FB2/HTML 等非压缩包格式在兜底的 zip 分支会抛 BadZipFile，
+            # 没有封面只应返回失败，不能让异常穿透到前端
             return {'success': False, 'cover': ''}
 
     # ── 统计 ──
