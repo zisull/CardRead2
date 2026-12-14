@@ -28,7 +28,9 @@ jobs:
             package: CardRead2-Linux-x64.tar.gz
           # 不再构建 macOS Intel：GitHub 已下线 macos-13 类 Intel runner，作业会永远排队
           # （v0.0.4 那次就卡死在这一个任务上，把 release 一起拖没）。Intel Mac 走下载页。
-          - os: macos-14
+          # macos-14 同样已被 GitHub 回收，排队后直接报
+          # 「The configuration 'macos-14-arm64-us-default' is not supported」，改用 macos-15
+          - os: macos-15
             platform: macOS-arm64
             artifact: CardRead2-macOS-arm64
             package: CardRead2-macOS-arm64.zip
