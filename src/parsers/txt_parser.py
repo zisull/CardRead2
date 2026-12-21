@@ -14,6 +14,15 @@ from .base_parser import BaseParser, ParseResult, ChapterData
 from .registry import register_parser
 
 
+_SENTENCE_END_CHARS = '。！？!?….'
+_SENTENCE_CLOSE_CHARS = '”’"\'」』）)】》'
+
+
+def _ends_with_sentence_mark(text: str) -> bool:
+    """上一行是否以句末标点结尾（忽略收尾的引号/括号）"""
+    return bool(text) and text.rstrip().rstrip(_SENTENCE_CLOSE_CHARS).endswith(tuple(_SENTENCE_END_CHARS))
+
+
 @register_parser
 class TxtParser(BaseParser):
     """TXT 格式解析器"""
@@ -54,22 +63,28 @@ class TxtParser(BaseParser):
         parts = []
         group = []
 
+        def flush_group():
+            if group:
+                parts.append('<p>' + '<br>'.join(html_escape(ln) for ln in group) + '</p>')
+                group.clear()
+
         for line in lines:
             stripped = line.strip()
             if not stripped:
-                if group:
-                    parts.append('<p>' + '<br>'.join(html_escape(ln) for ln in group) + '</p>')
-                    group = []
+                flush_group()
                 continue
             if TextParser.is_chapter_title(stripped):
-                if group:
-                    parts.append('<p>' + '<br>'.join(html_escape(ln) for ln in group) + '</p>')
-                    group = []
+                flush_group()
                 parts.append(f'<h2>{html_escape(stripped)}</h2>')
             else:
+                # 中文 TXT 常把每个自然段写成一行（段首缩进、段间没有空行）。
+                # 行首空白是段首标记，遇到它要结束上一段，不能整章并成一个 <p>，
+                # 否则只有段首一行吃到 text-indent / 段距，后面的段落全连在一起。
+                # 没有缩进的文本则以“上一行以句末标点收尾”作为换段依据。
+                if group and (line[:1].isspace() or _ends_with_sentence_mark(group[-1])):
+                    flush_group()
                 group.append(stripped)
 
-        if group:
-            parts.append('<p>' + '<br>'.join(html_escape(ln) for ln in group) + '</p>')
+        flush_group()
 
         return '\n'.join(parts)

@@ -23,6 +23,7 @@ from src.core.pdf_engine import PdfEngine
 from src.core.reading_engine import ReadingEngine
 from src.utils.file_utils import get_bundle_base_path
 from src.utils.text_parser import TextParser
+from src.parsers.txt_parser import _ends_with_sentence_mark
 from src.web.api_helpers import _detect_chapter_level, _validate_book_name, ErrorCode
 from src.web.webview_tweaks import enable_native_context_menu
 
@@ -415,20 +416,26 @@ class ReaderMixin:
     def _build_txt_html(content: str) -> str:
         if not content:
             return ''
-        content = re.sub(r'([ \t\r]*\n){2,}', '\n\n', content)
-        paras = content.split('\n\n')
         parts = []
-        for p in paras:
-            p = p.strip()
-            if not p:
+        group = []
+
+        def flush_group():
+            if group:
+                parts.append('<p>' + '<br>'.join(html_escape(ln) for ln in group) + '</p>')
+                group.clear()
+
+        for line in content.split('\n'):
+            stripped = line.strip()
+            if not stripped:
+                flush_group()
                 continue
-            lines = p.split('\n')
-            clean_lines = [ln for ln in lines if ln.strip()]
-            if not clean_lines:
-                continue
-            html_body = '<br>'.join(html_escape(ln.strip()) for ln in clean_lines)
-            parts.append(f'<p>{html_body}</p>')
-        return ''.join(parts) if parts else ''
+            # 同 TxtParser._txt_to_html：段首缩进或上一行句末标点即视为新段落
+            if group and (line[:1].isspace() or _ends_with_sentence_mark(group[-1])):
+                flush_group()
+            group.append(stripped)
+
+        flush_group()
+        return '\n'.join(parts) if parts else ''
 
     # ── 章节导航 ──
 
