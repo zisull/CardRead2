@@ -21,6 +21,13 @@ def _safe_destroy(win):
         win.destroy()
 
 
+def _destroy_later(win) -> None:
+    """稍后销毁窗口；守护定时器，避免应用退出时被它拖住 0.15s"""
+    timer = threading.Timer(0.15, lambda w=win: _safe_destroy(w))
+    timer.daemon = True
+    timer.start()
+
+
 class NotesMixin:
     """便签操作"""
 
@@ -116,7 +123,7 @@ class NotesMixin:
         return self._create_sample_note()
 
     def duplicate_note(self, note_id: str) -> Dict[str, Any]:
-        """复制便签（含内容和分组，标题加 (副本) 后缀）。"""
+        """复制便签（含内容与分组，标题按内容首行重新提取）。"""
         src = self.get_note(note_id)
         if not src:
             return {'success': False, 'error': '便签不存在'}
@@ -175,6 +182,9 @@ class NotesMixin:
         note = self.get_note(note_id)
         if not note:
             note = self.create_note()
+            # 便签不存在时会新建一条：后续窗口键与保存都必须用真实 id，
+            # 否则编辑器拿旧 id 保存会一直报「便签不存在」
+            note_id = note.get('id') or note_id
 
         _base = get_bundle_base_path(__file__)
         html_path = os.path.join(_base, 'static', 'notes_editor.html')
@@ -305,7 +315,7 @@ class NotesMixin:
             self._note_viewer_windows.clear()
         for win in wins:
             win._programmatic_close = True
-            threading.Timer(0.15, lambda w=win: _safe_destroy(w)).start()
+            _destroy_later(win)
 
     def start_note_window_drag(self, note_id: str) -> bool:
         from src.web.native_window import support, start_drag
@@ -400,7 +410,7 @@ class NotesMixin:
             if note_id in self._note_editor_windows:
                 win = self._note_editor_windows.pop(note_id)
                 win._programmatic_close = True
-                threading.Timer(0.15, lambda: _safe_destroy(win)).start()
+                _destroy_later(win)
                 return True
         return False
 
@@ -409,7 +419,7 @@ class NotesMixin:
             if note_id in self._note_viewer_windows:
                 win = self._note_viewer_windows.pop(note_id)
                 win._programmatic_close = True
-                threading.Timer(0.15, lambda: _safe_destroy(win)).start()
+                _destroy_later(win)
                 return True
         return False
 

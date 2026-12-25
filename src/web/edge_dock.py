@@ -22,10 +22,10 @@ from src.web import window_bounds as wb
 
 PEEK_PX = 6            # 收起后留在屏幕内的宽度（物理像素）
 SNAP_PX = 3            # 松手时距边缘多少像素内算贴边
-HIDE_DELAY = 0.5       # 鼠标离开后多久收起（秒）
+HIDE_DELAY = 0.35      # 鼠标离开后多久收起（秒）
 POLL_SEC = 0.03        # 光标轮询间隔
-ANIM_STEPS = 9
-ANIM_STEP_SEC = 0.016  # 约 145ms 的收起/展开动画
+ANIM_STEPS = 8
+ANIM_STEP_SEC = 0.012  # 约 96ms 的收起/展开动画（八步缓出，略快于旧版 145ms）
 
 if sys.platform == 'win32':
     from ctypes import wintypes

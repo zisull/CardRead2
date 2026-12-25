@@ -185,8 +185,10 @@ class WindowFrameMixin:
         if ok:
             if was_maximized:
                 self._is_maximized = False
-            self._edge_dock_settle('main', self._window)
             self.save_main_window_geometry()
+        # 无论成功与否都要 settle：开始拖动时已把 dragging 置 True，
+        # 中途失败（句柄失效等）不 settle 会让贴边状态永久卡在“拖动中”
+        self._edge_dock_settle('main', self._window)
         return ok
 
     def start_window_resize(self, edge: str = 'bottom-right') -> bool:
@@ -408,8 +410,9 @@ class WindowFrameMixin:
         self._edge_dock_begin('reader:' + book_name, w)
         ok = start_drag(w)
         if ok:
-            self._edge_dock_settle('reader:' + book_name, w)
             self.save_reader_window_geometry(book_name)
+        # 同主窗口：拖动没跑完也要 settle，避免贴边状态卡在 dragging
+        self._edge_dock_settle('reader:' + book_name, w)
         return ok
 
     def start_reader_window_resize(self, book_name: str) -> bool:
