@@ -21,6 +21,10 @@ from src.utils.encoding import EncodingDetector
 from src.utils.file_utils import page_cache_key
 from src.utils.text_parser import TextParser
 
+# 章节渲染规则变更时递增：旧版缓存里的 html 是旧规则渲染的（例如 TXT 段落被合并成一段），
+# 只校验 mtime/size 无法发现，需要让旧缓存整体失效并重新解析
+CACHE_RENDER_VERSION = 2
+
 
 def cache_path_for(file_path: str, cache_dir: Optional[str]) -> Optional[str]:
     """算出某本书的解析缓存文件路径（与 BaseChapterParser._get_cache_path 一致）"""
@@ -172,6 +176,8 @@ class BaseChapterParser(ABC):
                 data = json.load(f)
             if data.get('mtime') != mtime or data.get('size') != os.path.getsize(file_path):
                 return None
+            if data.get('render_version') != CACHE_RENDER_VERSION:
+                return None
             return data['chapters'], data['html'], data['titles'], data.get('encoding', 'utf-8')
         except (json.JSONDecodeError, KeyError) as e:
             logger.warning(f"缓存文件格式错误: {cache_path}: {e}")
@@ -194,6 +200,7 @@ class BaseChapterParser(ABC):
             data = {
                 'mtime': os.path.getmtime(file_path),
                 'size': os.path.getsize(file_path),
+                'render_version': CACHE_RENDER_VERSION,
                 'encoding': encoding,
                 'chapters': chapters,
                 'html': self._get_html_for_cache(),

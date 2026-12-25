@@ -65,3 +65,45 @@ class TestTextParser:
         """测试空字符串统计"""
         assert TextParser.count_characters("") == 0
         assert TextParser.count_characters(None) == 0
+
+    def test_is_chapter_title_accepts_common_variants(self):
+        for line in ('第一章：初见', '第一章初见', '第一回 大战', '卷三 风起',
+                     '番外一', '番外篇：日常', '正文 第一章', 'Chapter 12: The End',
+                     '一、总则'):
+            assert TextParser.is_chapter_title(line) is True, line
+
+    def test_is_chapter_title_rejects_body_sentences(self):
+        """正文句子不能因为「第X章/正文/结局/一、」开头就被当成章节名"""
+        for line in ('第一回合他就被打倒在地',
+                     '第一章的内容非常精彩。',
+                     '第一章的内容很精彩',
+                     '第一章就此拉开序幕',
+                     '正文写得很好，值得一读。',
+                     '结局总是出人意料',
+                     '卷二的内容还没写完',
+                     '一、他其实并不想去',
+                     'Chapter 1 is about a boy.'):
+            assert TextParser.is_chapter_title(line) is False, line
+
+    def test_parse_chapters_does_not_split_body_lines(self):
+        content = ("第一章 开始\n第一回合他就被打倒在地\n"
+                   "正文写得很好，值得一读。\n结局总是出人意料\n")
+        assert len(TextParser.parse_chapters(content)) == 1
+
+
+class TestTxtParagraphs:
+    """TXT 一行一段时不能被合并成一个 <p>（“一章只有一段”）"""
+
+    def test_each_line_becomes_paragraph(self):
+        from src.parsers.txt_parser import TxtParser
+        text = "第一章 开始\n他推开门。\n那人抬起头。\n“你来了。”她说。\n"
+        html = TxtParser()._txt_to_html(text, '第一章 开始')
+        assert html.count('<p>') == 3
+        assert '<br>' not in html
+
+    def test_indented_wrapped_line_joins_previous_paragraph(self):
+        from src.parsers.txt_parser import TxtParser
+        text = "第一章 开始\n　　第一段写到一半，\n接着写完。\n　　第二段。\n"
+        html = TxtParser()._txt_to_html(text, '第一章 开始')
+        assert html.count('<p>') == 2
+        assert '第一段写到一半，接着写完。' in html
