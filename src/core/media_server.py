@@ -65,22 +65,24 @@ class _MediaHandler(BaseHTTPRequestHandler):
         if rng and rng.startswith('bytes='):
             spec = rng[6:].split(',')[0].strip()
             head, _, tail = spec.partition('-')
-            try:
-                if head:
-                    start = int(head)
-                    if tail:
-                        end = min(int(tail), size - 1)
-                elif tail:  # 后缀范围：最后 N 字节
-                    start = max(size - int(tail), 0)
-            except ValueError:
-                start, end = 0, size - 1
-            else:
-                if start > end or start >= size:
-                    self.send_response(416)
-                    self.send_header('Content-Range', f'bytes */{size}')
-                    self.end_headers()
-                    return
-                status = 206
+            if head or tail:
+                try:
+                    if head:
+                        start = int(head)
+                        if tail:
+                            end = min(int(tail), size - 1)
+                    else:  # 后缀范围：最后 N 字节
+                        start = max(size - int(tail), 0)
+                except ValueError:
+                    start, end = 0, size - 1
+                else:
+                    if start > end or start >= size:
+                        self.send_response(416)
+                        self.send_header('Content-Range', f'bytes */{size}')
+                        self.end_headers()
+                        return
+                    status = 206
+            # head 与 tail 都为空（如 "bytes=-"）是非法 Range：忽略，按完整 200 返回
 
         length = end - start + 1
         self.send_response(status)

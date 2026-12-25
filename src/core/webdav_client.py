@@ -146,12 +146,16 @@ class WebDAVClient:
             raise WebDAVError('认证失败，请检查用户名和密码', status)
         if status >= 400:
             raise WebDAVError(f'读取云端备份信息失败（HTTP {status}）', status)
+        try:
+            size = int(_header(headers, 'Content-Length') or 0)
+        except ValueError:
+            size = 0
         return {
             'exists': True,
             'version': _version_key(headers),
             'etag': _header(headers, 'ETag').strip(),
             'last_modified': _header(headers, 'Last-Modified').strip(),
-            'size': int(_header(headers, 'Content-Length') or 0),
+            'size': size,
         }
 
     def _propfind_entry(self, remote_path: str) -> Dict[str, object]:

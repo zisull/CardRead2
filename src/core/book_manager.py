@@ -141,8 +141,9 @@ class BookManager:
                 'added_time': datetime.now().isoformat(),
             }
 
-            if self.data_store:
-                self.data_store.add_book(book_data)
+            if self.data_store and not self.data_store.add_book(book_data):
+                # 文件已落盘但入库失败：交给下面的 except 清理文件，不能返回"成功"
+                raise RuntimeError('写入书库数据库失败')
 
             book = Book.from_dict(book_name, book_data)
             logger.info(f"导入成功: {book_name}")
@@ -403,14 +404,14 @@ class BookManager:
                     import re
                     headings = re.findall(r'<h[123][^>]*>', text, re.IGNORECASE)
                     chapter_count = max(1, len(headings))
-                    return {'word_count': word_count, 'chapter_count': chapter_count}
+                    return {'encoding': 'utf-8', 'word_count': word_count, 'chapter_count': chapter_count}
             finally:
                 import shutil
                 if tempdir and os.path.exists(tempdir):
                     shutil.rmtree(tempdir, ignore_errors=True)
         except Exception as e:
             logger.debug(f"MOBI 轻量扫描失败: {e}")
-            return {'word_count': 0, 'chapter_count': 1}
+            return {'encoding': 'utf-8', 'word_count': 0, 'chapter_count': 1}
 
     def _lightweight_scan_epub(self, filepath: str) -> dict:
         import zipfile
@@ -523,10 +524,10 @@ class BookManager:
                 book_data = {
                     'name': book_name,
                     'file_path': abs_filepath,
-                    'original_encoding': meta['encoding'],
-                    'total_chapters': meta['chapter_count'],
+                    'original_encoding': meta.get('encoding', 'utf-8'),
+                    'total_chapters': meta.get('chapter_count', 1),
                     'file_size': file_size,
-                    'word_count': meta['word_count'],
+                    'word_count': meta.get('word_count', 0),
                     'added_time': datetime.now().isoformat(),
                 }
                 

@@ -174,5 +174,7 @@ class LRUCache(Generic[T]):
     
     def __delitem__(self, key: str) -> None:
         """支持 del 操作"""
-        if self.remove(key) is None:
-            raise KeyError(key)
+        # 不能用 remove() 的返回值判断存在性：值为 None 时会被误判为不存在
+        with self._lock:
+            if self._cache.pop(key, _MISSING) is _MISSING:
+                raise KeyError(key)

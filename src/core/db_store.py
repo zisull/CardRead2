@@ -36,21 +36,26 @@ class DbStore(LibraryStoreMixin):
         # 各线程连接一并登记，close() 时统一关闭；否则其它线程的连接
         # 永远不会释放，切换数据库文件时旧文件也会一直被占用
         self._connections: List[sqlite3.Connection] = []
+        # close() 时递增；各线程缓存的连接带自己的代次，代次过期说明连接已被关闭
+        self._conn_generation = 0
         self._init_db()
 
     def _get_conn(self) -> sqlite3.Connection:
         """获取当前线程的数据库连接"""
-        if not hasattr(self._local, 'conn') or self._local.conn is None:
-            # check_same_thread=False 只为让 close() 能跨线程关闭连接，
-            # 每个线程仍独占自己的连接，读写都在 self._lock 内进行
-            conn = sqlite3.connect(self.db_path, timeout=10, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            self._local.conn = conn
-            with self._lock:
-                self._connections.append(conn)
-        return self._local.conn
+        cached = getattr(self._local, 'conn', None)
+        if cached is not None and getattr(self._local, 'conn_gen', None) == self._conn_generation:
+            return cached
+        # check_same_thread=False 只为让 close() 能跨线程关闭连接，
+        # 每个线程仍独占自己的连接，读写都在 self._lock 内进行
+        conn = sqlite3.connect(self.db_path, timeout=10, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        self._local.conn = conn
+        self._local.conn_gen = self._conn_generation
+        with self._lock:
+            self._connections.append(conn)
+        return conn
 
     def _init_db(self) -> None:
         """初始化数据库表结构"""
@@ -197,6 +202,8 @@ class DbStore(LibraryStoreMixin):
                     pass
                 self._local.conn = None
             self._connections.clear()
+            # 其它线程的 thread-local 仍握着已关闭的连接，靠代次让它们下次重建
+            self._conn_generation += 1
 
     # ==================== 书籍操作 ====================
 
@@ -818,6 +825,8 @@ class DbStore(LibraryStoreMixin):
         Returns:
             成功移除的数量
         """
+        if not note_ids:
+            return 0
         with self._lock:
             try:
                 conn = self._get_conn()
@@ -848,10 +857,11 @@ class DbStore(LibraryStoreMixin):
         """搜索便签"""
         with self._lock:
             conn = self._get_conn()
-            pattern = f"%{query}%"
+            escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            pattern = f"%{escaped}%"
             rows = conn.execute("""
                 SELECT * FROM notes 
-                WHERE title LIKE ? OR content LIKE ? OR `group` LIKE ?
+                WHERE title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR `group` LIKE ? ESCAPE '\\'
                 ORDER BY updated_at DESC
             """, (pattern, pattern, pattern)).fetchall()
             return [dict(row) for row in rows]

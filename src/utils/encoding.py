@@ -109,15 +109,19 @@ class EncodingDetector:
 
         has_high_bytes = any(b > 127 for b in raw[:4096])
 
-        if has_high_bytes:
-            for encoding in ['gbk', 'big5', 'shift_jis', 'euc-jp', 'euc-kr', 'gb18030']:
-                try:
-                    raw.decode(encoding)
-                    return encoding
-                except (UnicodeDecodeError, LookupError):
-                    continue
+        if not has_high_bytes:
+            return 'ascii'
 
-        for encoding in ['utf-8-sig', 'utf-8', 'ascii']:
+        # UTF-8 多字节序列校验严格，必须先试 UTF-8 再试传统编码；
+        # 否则合法 UTF-8 中文往往恰好也能按 GBK 解码（如「你好世界」），会被误判成乱码
+        for encoding in ['utf-8-sig', 'utf-8']:
+            try:
+                raw.decode(encoding)
+                return encoding
+            except (UnicodeDecodeError, LookupError):
+                continue
+
+        for encoding in ['gbk', 'big5', 'shift_jis', 'euc-jp', 'euc-kr', 'gb18030']:
             try:
                 raw.decode(encoding)
                 return encoding

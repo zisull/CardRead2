@@ -194,19 +194,22 @@ class DataStore:
 
             self.db_store.close()
             db_path = self.db_store.db_path
-            if os.path.exists(db_path):
-                for suffix in ('', '-wal', '-shm'):
-                    target = db_path + suffix if suffix else db_path
-                    if os.path.exists(target):
-                        for _ in range(50):
-                            try:
-                                os.remove(target)
-                                break
-                            except PermissionError:
-                                time.sleep(0.1)
+            try:
+                if os.path.exists(db_path):
+                    for suffix in ('', '-wal', '-shm'):
+                        target = db_path + suffix if suffix else db_path
                         if os.path.exists(target):
-                            raise PermissionError(f"无法删除数据库文件: {target}")
-            self.db_store = DbStore(db_path)
+                            for _ in range(50):
+                                try:
+                                    os.remove(target)
+                                    break
+                                except PermissionError:
+                                    time.sleep(0.1)
+                            if os.path.exists(target):
+                                raise PermissionError(f"无法删除数据库文件: {target}")
+            finally:
+                # 删除失败时也要重建，避免 db_store 停留在已关闭状态导致后续全部报错
+                self.db_store = DbStore(db_path)
 
             self._settings = {}
             self._reading_time = 0

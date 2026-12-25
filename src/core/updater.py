@@ -51,7 +51,13 @@ def parse_version(text: str) -> tuple:
 def is_newer(remote: str, local: str) -> bool:
     """远端版本严格高于本地才算有更新（拒绝降级推送）"""
     r, l = parse_version(remote), parse_version(local)
-    return bool(r) and r > l
+    if not r:
+        return False
+    # 补齐到相同长度再比大小，否则 ('1','0','0') > ('1','0') 会把 1.0.0 当成比 1.0 新
+    width = max(len(r), len(l))
+    r = r + (0,) * (width - len(r))
+    l = l + (0,) * (width - len(l))
+    return r > l
 
 
 def platform_key(system: Optional[str] = None, machine: Optional[str] = None) -> str:
@@ -104,8 +110,8 @@ def rank_sources(url: str, prefixes: List[str],
         t.start()
     for t in threads:
         t.join(timeout + 2)
-    results.sort(key=lambda r: r.get('speed', 0), reverse=True)
-    return results
+    # sorted() 生成快照：超时未归的探测线程之后 append 不到返回的列表里，避免并发改列表
+    return sorted(results, key=lambda r: r.get('speed', 0), reverse=True)
 
 
 def range_header(start: int) -> str:
@@ -203,7 +209,10 @@ def _probe_source(url: str, timeout: float = _PROBE_TIMEOUT, nbytes: int = _PROB
     """取前 nbytes 字节测吞吐；返回 None 表示该源不可用"""
     start = time.monotonic()
     try:
-        status, body, _ = _http_get(url, timeout=timeout, headers={'Range': f'bytes=0-{nbytes - 1}'})
+        # 传 size_limit：镜像忽略 Range 返回 200 整包时，只读 nbytes 就关连接，不把整个更新包读进内存
+        status, body, _ = _http_get(url, timeout=timeout,
+                                    headers={'Range': f'bytes=0-{nbytes - 1}'},
+                                    size_limit=nbytes)
     except (HTTPError, URLError, OSError, ValueError) as e:
         logger.debug(f"更新测速失败 {url}: {type(e).__name__}: {e}")
         return None
