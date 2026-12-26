@@ -1,6 +1,6 @@
 # Cardread Pro
 
-> 一款本地电子书阅读器，支持 TXT / Markdown / EPUB / MOBI 格式，拥有 4 种主页布局、20 种内置主题、自动阅读、全库检索、划线批注、MiMo 语音朗读、便签系统等丰富功能。
+> 一款本地电子书阅读器，支持 TXT / Markdown / EPUB / MOBI / PDF / CBZ / DOCX / HTML / FB2 / RTF 格式，拥有 4 种主页布局、20 种内置主题、自动阅读、全库检索、划线批注、MiMo 语音朗读、便签系统、WebDAV 书库同步等丰富功能。
 
 ## 下载安装
 
@@ -34,6 +34,14 @@ python src/web/main.py
 | **Markdown** | `.md` `.markdown` | 完整 Markdown 渲染，支持图片、代码高亮 |
 | **EPUB** | `.epub` | 电子书标准格式，支持内链封面、图片灯箱查看 |
 | **MOBI** | `.mobi` `.pdb` | Kindle 格式，基于 KindleUnpack 自动解析 |
+| **PDF** | `.pdf` | 按页渲染保留原版式，支持大纲目录、阅读进度与页文本检索 |
+| **CBZ** | `.cbz` | 漫画压缩包，按页显示图片，支持封面提取 |
+| **DOCX** | `.docx` | Word 文档，支持封面提取 |
+| **HTML** | `.html` `.htm` `.xhtml` | 网页 / 单文件电子书 |
+| **FB2** | `.fb2` | FictionBook，支持封面 |
+| **RTF** | `.rtf` | 富文本格式 |
+
+> PDF 与 CBZ 走「按页」模型（章节数 = 页数，页面渲染成图片），不做文本重排；其余文本类格式导入时会统一转码成 UTF-8 存档。便签卡片 `.cardnotes` 双击即可作为悬浮卡片打开，不进书架。
 
 ---
 
@@ -75,7 +83,7 @@ python src/web/main.py
 ### 搜索与筛选
 
 - **搜索框**：支持书名搜索，输入拼音首字母（如 `SDYXZ`）或全拼音（`shediaoyingxiongzhuan`）可匹配中文书名
-- **格式筛选**：按 TXT / MD / EPUB / MOBI 过滤
+- **格式筛选**：按 TXT / MD / EPUB / MOBI / PDF 过滤
 - **进度筛选**：未读 / 阅读中 / 已读
 - **排序方式**：最近阅读 / 书名字母序 / 添加时间 / 阅读进度
 
@@ -87,6 +95,12 @@ python src/web/main.py
 2. **拖放文件**：直接将文件拖放到窗口，会显示拖放提示覆盖层
 
 支持批量导入，同名书籍自动跳过，单文件上限 200MB。
+
+### 快速打开与单实例
+
+- 带文件路径启动（命令行、文件关联、拖到 exe 上）会直接打开这些文件
+- 已有实例在运行时，新进程通过本机命名管道把路径交给它处理，不会重复启动整份应用
+- 设置 → **桌面右键打开**：给 `.md` 注册「用紫苏阅读器打开」右键菜单、给 `.cardnotes` 注册双击关联。只写当前用户注册表，不需要管理员权限，也不改默认打开方式
 
 ### 右键菜单
 
@@ -133,6 +147,15 @@ python src/web/main.py
 | `↑` / `↓` 方向键 | 逐行滚动 |
 | 滚轮 | 正常滚动 |
 | 章节首尾继续翻页 | 自动切换到上/下章 |
+
+### PDF / CBZ 按页阅读
+
+PDF 和 CBZ 走按页模型（章节数 = 页数），页面渲染成图片后由本地回环服务提供：
+
+- 翻页、目录、进度、返回上次位置与文本类书籍一致
+- PDF 读取文档大纲作为目录，并按容器宽度分档渲染，缩放窗口不会生成无限多缓存
+- CBZ 滚动到哪一页才解压哪一页，不会一次解开整个压缩包
+- 页面缓存放在本地缓存目录，可在设置 → 存储与清理里查看和清空
 
 ### 阅读进度
 
@@ -363,6 +386,18 @@ python src/web/main.py
 
 ---
 
+## 书库备份与同步
+
+设置页的「☁️ 书库备份与同步」卡片负责书库数据的备份、恢复与多设备同步：
+
+- **本地备份**：导出 / 从备份恢复。备份包包含书目、标签、收藏、阅读状态、进度、书签、批注、元数据与自定义封面；**书籍文件本身不打包**
+- **WebDAV 同步**：填写服务器地址、账号、密码与远端路径后，可「上传到云端」或「从云端恢复」，上传前可先测试连接
+- **恢复是合并式**：只补充本机缺少的数据，绝不删除本机已有的书籍或记录
+- **冲突保护**：上传/下载前会核对云端版本（ETag + 指纹），云端或本机有变化时先弹确认，不会静默覆盖
+- 密码只保存在本机配置文件里，不会写进备份包
+
+---
+
 ## 统计页面
 
 阅读数据一目了然：
@@ -451,7 +486,7 @@ python src/web/main.py
 
 ## 图片查看
 
-- EPUB / Markdown 中的内嵌图片正常显示
+- EPUB / Markdown 中的内嵌图片正常显示，CBZ 的每一页也是图片
 - **图片灯箱**：点击图片弹出大图查看
 - 图片大小受限制：单张 5MB，EPUB 内单张 2MB，单章节总量 8MB
 
@@ -473,7 +508,7 @@ python src/web/main.py
 
 ### 贴边隐藏
 
-把窗口拖到屏幕**左、右、上**三个边缘松手，0.5 秒后窗口会带着 145ms 的缓动动画滑出屏幕，只剩 6px 的召回条露在边缘。鼠标碰到召回条会自动滑回，拖动窗口时动画会中断。
+把窗口拖到屏幕**左、右、上**三个边缘松手，0.35 秒后窗口会带着约 96ms 的缓动动画滑出屏幕，只剩 6px 的召回条露在边缘。鼠标碰到召回条会自动滑回，拖动窗口时动画会中断。
 
 - **关闭方式**：设置 → 窗口行为 → 取消勾选「贴边隐藏」
 - 下边不触发贴边（避免和任务栏冲突）
@@ -496,8 +531,11 @@ python src/web/main.py
 │  HTML / CSS / JS   ←→   Python API (bottle) │
 ├─────────────────────────────────────────────┤
 │  Parsers    │  Reading Engine  │  Themes     │
-│  TXT/MD/    │  Chapter Parse   │  20 Built-in│
-│  EPUB/MOBI  │  FTS5 Search     │  Custom     │
+│  TXT · MD   │  Chapter Parse   │  20 Built-in│
+│  EPUB · MOBI│  FTS5 Search     │  Custom     │
+│  PDF · CBZ  │  Page Render     │             │
+│  DOCX · HTML│                  │             │
+│  FB2 · RTF  │                  │             │
 ├─────────────────────────────────────────────┤
 │  SQLite (confull)  │  Loguru  │  chardet    │
 └─────────────────────────────────────────────┘
@@ -523,15 +561,22 @@ CardRead2/
 │   │   ├── search_index.py       #   FTS5 全文搜索索引（单书 + 全库）
 │   │   ├── chapter_parser.py     #   章节解析器（base_chapter_parser.py 为基类）
 │   │   ├── book_manager.py       #   书籍导入/扫描/管理
-│   │   ├── media_server.py       #   本地回环媒体服务（朗读音频）
+│   │   ├── media_server.py       #   本地回环媒体服务（朗读音频 / PDF·CBZ 页图）
+│   │   ├── pdf_engine.py         #   PDF 按页渲染、大纲与页文本
+│   │   ├── cbz_engine.py         #   CBZ 按页解压与图片提供
 │   │   ├── tts.py                #   小米 MiMo 语音合成客户端
 │   │   ├── updater.py            #   自动更新
+│   │   ├── webdav_client.py      #   WebDAV 客户端（书库同步）
+│   │   ├── library_backup.py     #   书库备份包的构建/校验/合并恢复
+│   │   ├── quick_open.py         #   命令行打开与单实例转发
 │   │   ├── data_store.py         #   配置/设置持久化
 │   │   └── db_store.py           #   SQLite 存储（书籍/书签/统计）
 │   ├── models/                   # 数据模型
 │   │   ├── book.py / bookmark.py / reading_progress.py
-│   ├── parsers/                  # 文件解析器
-│   │   ├── txt_parser.py / epub_parser.py / md_parser.py / mobi_parser.py
+│   ├── parsers/                  # 文件解析器（导入即注册）
+│   │   ├── txt_parser.py / md_parser.py / epub_parser.py / mobi_parser.py
+│   │   ├── pdf_parser.py / cbz_parser.py / docx_parser.py
+│   │   ├── html_parser.py / fb2_parser.py / rtf_parser.py
 │   │   └── base_parser.py / parser_factory.py / registry.py
 │   ├── themes/                   # 主题系统
 │   │   ├── theme_manager.py / theme_styles.py
@@ -543,6 +588,7 @@ CardRead2/
 │       ├── api.py                #   API 主类（聚合各 Mixin）
 │       ├── api_books.py / api_reader.py / api_themes.py / api_notes.py
 │       ├── api_annotations.py / api_stats.py / api_tts.py / api_storage.py / api_update.py
+│       ├── api_sync.py / api_card_notes.py / api_quick_open.py / api_reading_assist.py / api_tray.py
 │       ├── api_windows.py        #   窗口行为聚合入口
 │       ├── api_window_frame.py   #   原生拖动/缩放/贴边
 │       ├── api_hotkey.py         #   老板键
@@ -550,22 +596,22 @@ CardRead2/
 │       ├── api_helpers.py        #   布局注册表等公共辅助
 │       ├── native_window.py / window_bounds.py / edge_dock.py / webview_tweaks.py
 │       └── static/               #   前端资源（纯经典脚本，按顺序 defer）
-│           ├── *.html            #   8 个入口页：4 布局 + reader + 2 便签 + index 兜底
+│           ├── *.html            #   9 个入口页：4 布局 + reader + 3 便签页 + index 兜底
 │           ├── css/
 │           │   ├── common.css / pages.css
 │           │   ├── layouts/      #    4 套布局皮肤
-│           │   └── pages/        #    reader / notes_editor / notes_viewer
+│           │   └── pages/        #    reader / reader-lite / notes_editor / notes_viewer / card_note
 │           ├── js/
 │           │   ├── shared/       #    utils / theme-physics / virtual-scroll
-│           │   ├── common/       #    14 个公共页面模块（core/themes/bookshelf/…）
-│           │   ├── reader/       #    12 个阅读器模块
+│           │   ├── common/       #    16 个公共页面模块（core/themes/bookshelf/…）
+│           │   ├── reader/       #    17 个阅读器模块
 │           │   ├── layouts/      #    4 套布局脚本
-│           │   └── pages/        #    便签编辑/查看
+│           │   └── pages/        #    便签编辑/查看/卡片
 │           ├── assets/           #    默认背景图
 │           └── vendor/           #    highlight.js
 ├── tests/                        # 单元测试（含行数守卫、前端静态引用检查）
 ├── tools/                        # 开发/联调脚本（e2e_*、probe_*、make_*）
-├── docs/                         # 第三方库参考文档
+├── docs/                         # 设计与参考文档（confull.md、pdf-reader-plan.md）
 ├── requirements.txt              # 运行时依赖
 ├── requirements-build.txt        # 构建依赖
 ├── build_nuitka.bat              # 本地 Nuitka 构建脚本
